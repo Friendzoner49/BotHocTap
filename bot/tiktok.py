@@ -109,14 +109,23 @@ def parse_msg_link(url: str | None) -> tuple[int, int | None, int] | None:
     return (chat, int(m.group(2)), int(m.group(3))) if m.group(3) else (chat, None, int(m.group(2)))
 
 
+BEAT_VER = 2  # 2: máy tải biết gửi clip vào nhóm có chủ đề. Bản cũ hơn không ghi số này.
+
+
 def make_beat(name: str) -> str:
-    return f"{BEAT_HEAD}: {int(time.time())} {name[:40]}"
+    return f"{BEAT_HEAD}: {int(time.time())} v{BEAT_VER} {name[:40]}"
 
 
 def parse_beat(desc: str | None) -> tuple[int, str] | None:
     """(thời điểm Unix, tên máy) của nhịp tim cuối, hoặc None."""
-    m = re.match(re.escape(BEAT_HEAD) + r": (\d+) ?(.*)", desc or "")
-    return (int(m.group(1)), m.group(2)) if m else None
+    b = parse_beat_full(desc)
+    return (b[0], b[1]) if b else None
+
+
+def parse_beat_full(desc: str | None) -> tuple[int, str, int] | None:
+    """(thời điểm Unix, tên máy, phiên bản máy tải); nhịp tim của bản cũ không có phiên bản thì coi là 1."""
+    m = re.match(re.escape(BEAT_HEAD) + r": (\d+) ?(?:v(\d+) )?(.*)", desc or "")
+    return (int(m.group(1)), m.group(3), int(m.group(2) or 1)) if m else None
 
 
 # ---------- tải và nén ----------

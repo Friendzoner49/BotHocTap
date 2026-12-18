@@ -112,11 +112,14 @@ Dùng khi bạn hay để dồn clip của bạn bè, cuối tuần xem một l�
 
 **Tạo nhóm (một lần, trên điện thoại):**
 
-1. Telegram → **Nhóm mới**, thêm bot của bạn, đặt tên ví dụ «Clip bạn bè».
+1. Telegram → **Nhóm mới**, thêm bot của bạn, đặt tên ví dụ «Clip bạn bè». Bot nhắn riêng cho bạn mã nhóm, dạng `TIKTOK_GROUP_CHAT=-100…`.
 2. Mở nhóm → bấm tên nhóm → **Sửa** → bật **Chủ đề** (Topics).
-3. Vào **Quản trị viên** → **Thêm quản trị viên** → chọn bot, để các quyền **Xóa tin nhắn** và **Quản lý chủ đề** bật. Bot cần là quản trị để thấy mọi tin trong nhóm (Telegram mặc định chỉ cho bot thấy lệnh), để nhận biết khi bạn thả cảm xúc, và để dọn tin của chính nó.
-4. Gõ một tin bất kỳ trong nhóm. Bot nhắn riêng cho bạn mã nhóm, dạng `TIKTOK_GROUP_CHAT=-100…`. Thêm dòng đó vào `.env` của bot ở Nga rồi bật lại bot.
+3. Vào **Quản trị viên** → **Thêm quản trị viên** → chọn bot, để các quyền **Xóa tin nhắn** và **Quản lý chủ đề** bật. Bot cần là quản trị để thấy mọi tin trong nhóm (Telegram mặc định chỉ cho bot thấy lệnh), để nhận biết khi bạn thả cảm xúc, và để dọn tin của chính nó. Bot sẽ nhắn lại «Bot đã là quản trị nhóm clip ✅».
+4. Thêm dòng `TIKTOK_GROUP_CHAT=…` vào `.env` của bot ở Nga rồi bật lại bot. Nếu nhóm còn thiếu gì (bot chưa là quản trị, chưa bật Chủ đề), lúc bật lên bot nhắn riêng cho bạn danh sách cần sửa.
 5. Tạo mỗi người bạn một chủ đề, đặt tên theo tên bạn đó (bấm **Tạo chủ đề** ở đầu nhóm).
+6. Nhắn `/tiktok` trong chat riêng với bot: hai dòng «Máy tải ở Việt Nam: đang bật ✅» và «Nhóm clip: sẵn sàng ✅» là xong.
+
+Bạn là chủ nhóm nhưng đừng bật **Ẩn danh** (Remain anonymous) cho chính mình: tin ẩn danh không cho bot biết ai gửi, nên bot bỏ qua (và nhắn bạn một lần để báo).
 
 **Dùng:**
 
@@ -133,7 +136,8 @@ Dùng khi bạn hay để dồn clip của bạn bè, cuối tuần xem một l�
 | «máy tải … có vẻ đang tắt» | Nhờ bạn bè bật máy, hoặc xem biểu tượng có đang xám (tạm dừng) không. Link vẫn chờ trong kênh. |
 | «Không đăng được vào kênh hàng đợi» | Kiểm tra bot là quản trị kênh, đủ 4 quyền ở phần 1, và `TIKTOK_QUEUE_CHAT` đúng. |
 | «yt-dlp không tải được clip này» với nhiều clip | Máy tự cập nhật yt-dlp mỗi ngày. Muốn nhanh hơn: chuột phải biểu tượng → Thoát, rồi mở lại `MayTaiTikTok.exe` (nó xem bản mới sau 1 phút). |
-| Gõ trong nhóm mà bot không làm gì | Kiểm tra bot là quản trị nhóm và `TIKTOK_GROUP_CHAT` đúng mã bot đã nhắn; sửa .env xong phải bật lại bot. |
+| Forward link vào nhóm mà bot không thả 👀, không nói gì | Tin chưa tới được bot ở Nga. Nhắn `/tiktok` trong chat riêng xem dòng «Nhóm clip»; kiểm tra bot là quản trị nhóm, `TIKTOK_GROUP_CHAT` đúng mã nhóm (sửa .env xong phải bật lại bot), và bạn không gửi Ẩn danh. Máy ở Việt Nam không liên quan tới 👀. |
+| Có 👀 nhưng clip không về | Lúc đó mới là máy ở Việt Nam: máy tắt, là bản cũ (bot báo «máy tải … là bản cũ» trong chủ đề, cần đóng gói lại exe theo phần 2.1), hoặc lỗi tải (bot báo «❌ TikTok»). |
 | Thả tim mà không thấy 👌 của bot | Bot chưa là quản trị nhóm, hoặc clip đó về trước khi có tính năng đánh số (không có dòng «Clip n/m»). Trả lời clip đó cũng đánh dấu được. |
 | «bài ảnh (slideshow)» | Bot chỉ tải video, chưa tải bài ảnh. |
 | Biểu tượng đỏ, rê chuột thấy «Thiếu cài đặt» | Chuột phải → Mở cài đặt, điền 3 dòng ở phần 3, lưu. |

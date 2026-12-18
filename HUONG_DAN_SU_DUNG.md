@@ -165,7 +165,8 @@ Bot ở Nga không xem được TikTok, nên một máy ở Việt Nam tải h�
 - **Trong nhóm clip** (mỗi người bạn một chủ đề): forward link vào đúng chủ đề của người bạn đó. Bot thả 👀, rồi clip về ngay trong chủ đề, trả lời vào tin forward, dòng đầu ghi **«Clip 3/12»**.
 - **Nhớ chỗ đã rep:** rep bạn tới clip nào thì **thả tim ❤** vào clip đó (hoặc trả lời clip đó). Thả tim nhiều clip thì clip thả sau cùng là mốc. Bot thả 👌 lên clip đang là mốc.
 - **Tiếp tục lần sau:** gõ `/tiep` trong chủ đề để nhảy về mốc; gõ `/tiep` trong chat riêng để xem mốc của mọi chủ đề.
-- `/tiktok` không kèm link: xem máy tải ở Việt Nam đang bật hay tắt.
+- `/tiktok` không kèm link: xem máy tải ở Việt Nam đang bật hay tắt, và dòng «Nhóm clip» cho biết nhóm đã cài đúng chưa.
+- Khi bạn thêm bot vào nhóm, bot nhắn riêng mã nhóm để ghi vào `.env`. Lúc khởi động, nhóm còn thiếu gì (bot chưa là quản trị, chưa bật Chủ đề) thì bot nhắn danh sách cần sửa. Máy tải ở Việt Nam là bản cũ thì bot báo ngay trong chủ đề.
 - Lỗi nào cũng có tin «❌ TikTok: …» kèm link (clip riêng tư, bài ảnh, quá 50 MB, máy tải tắt…).
 
 ## 15. Google Drive
@@ -229,7 +230,7 @@ Việc này lần lượt:
 | `/dira` báo Claude chưa đăng nhập | Trên máy gõ `claude auth login`. |
 | `/obs` báo không nối được | Bật OBS, bật WebSocket Server trong OBS, kiểm tra `OBS_WS_PASSWORD`. |
 | Khay báo «mất kết nối Telegram» | Kiểm tra mạng, VPN, hoặc đặt `TELEGRAM_RELAY`. |
-| Forward link vào nhóm clip mà bot không thả 👀 | Tin chưa tới bot ở Nga: bot chưa chạy code mới, chưa là quản trị nhóm, hoặc `TIKTOK_GROUP_CHAT` sai. Danh sách kiểm tra đầy đủ ở [HUONG_DAN_TIKTOK.md](HUONG_DAN_TIKTOK.md). |
+| Forward link vào nhóm clip mà bot không thả 👀 | Tin chưa tới bot ở Nga: bot chưa chạy code mới, chưa là quản trị nhóm, hoặc `TIKTOK_GROUP_CHAT` sai. Nhắn `/tiktok` trong chat riêng để xem dòng «Nhóm clip». Danh sách kiểm tra đầy đủ ở [HUONG_DAN_TIKTOK.md](HUONG_DAN_TIKTOK.md). |
 | TikTok báo «máy tải … có vẻ đang tắt» | Nhờ bạn ở Việt Nam bật máy. Link vẫn chờ trong hàng đợi, máy bật lại thì clip tự về. Các lỗi TikTok khác: bảng lỗi trong [HUONG_DAN_TIKTOK.md](HUONG_DAN_TIKTOK.md). |
 
 Sửa `.env` xong luôn phải bật lại bot.

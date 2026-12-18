@@ -1,5 +1,6 @@
 """BotHocTap: trợ lý Telegram ôn bài. Giai đoạn 0+1: đăng nhập mật khẩu + hỏi đáp từ notes."""
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -35,7 +36,7 @@ import agentcode as bcode
 from datetime import date, timedelta
 from types import SimpleNamespace
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ReplyKeyboardMarkup, ReplyKeyboardRemove, ReplyParameters, Update
-from telegram.ext import (Application, ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler,
+from telegram.ext import (Application, ApplicationHandlerStop, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes, MessageHandler,
                           MessageReactionHandler, TypeHandler, filters)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -4636,17 +4637,24 @@ def tt_is_queue(chat) -> bool:
     return bool(TT_QUEUE) and (TT_QUEUE == str(chat.id) or (chat.username and TT_QUEUE.lstrip("@").lower() == chat.username.lower()))
 
 
-async def tt_worker_state(bot) -> str:
-    """Một dòng về máy tải ở VN, đọc từ nhịp tim trong mô tả kênh hàng đợi. Rỗng nếu máy đang bật."""
+TT_OLD_WORKER = ("máy tải «{}» ở Việt Nam là bản cũ, chưa biết gửi clip vào nhóm. Đóng gói lại MayTaiTikTok.exe bằng "
+                 "dong_goi_may_tai.bat (sau khi đã cập nhật code) rồi gửi bạn ở Việt Nam bản mới")
+
+
+async def tt_worker_state(bot, group: bool = False) -> str:
+    """Một dòng về máy tải ở VN, đọc từ nhịp tim trong mô tả kênh hàng đợi. Rỗng nếu máy đang bật.
+    group=True: còn kiểm tra máy tải đủ mới để gửi clip vào nhóm có chủ đề."""
     try:
         chat = await bot.get_chat(TT_QUEUE)
     except Exception as e:
         return f"không đọc được kênh hàng đợi ({type(e).__name__}); kiểm tra TIKTOK_QUEUE_CHAT và bot có là quản trị kênh không"
-    beat = btt.parse_beat(chat.description)
+    beat = btt.parse_beat_full(chat.description)
     if not beat:
         return "chưa thấy máy tải ở Việt Nam chạy lần nào"
     if time.time() - beat[0] > TT_BEAT_OLD:
         return f"máy tải «{beat[1]}» có vẻ đang tắt, lần cuối thấy lúc {time.strftime('%H:%M %d/%m', time.localtime(beat[0]))}"
+    if group and beat[2] < 2:
+        return TT_OLD_WORKER.format(beat[1])
     return ""
 
 
@@ -4726,15 +4734,16 @@ async def tt_enqueue(bot, url: str, reply_to, sender: str, chat=None, thread=Non
         else:
             await bot.send_message(to, text, reply_parameters=tt_reply(reply_to), **where)
         return
-    state = await tt_worker_state(bot)
+    state = await tt_worker_state(bot, group=bool(chat))
     if state:
+        tail = "." if "bản cũ" in state else ". Khi máy đó chạy lại, clip sẽ tự về đây."
         if st:
             with contextlib.suppress(Exception):
-                await st.edit_text(f"⏳ Link đã vào hàng đợi{who}, nhưng {state}. Khi máy đó chạy lại, clip sẽ tự về đây.")
+                await st.edit_text(f"⏳ Link đã vào hàng đợi{who}, nhưng {state}{tail}")
         elif time.time() - tt_offline_told.get((chat, thread), 0) > 600:  # forward cả loạt: chỉ báo một lần
             tt_offline_told[(chat, thread)] = time.time()
             with contextlib.suppress(Exception):
-                await bot.send_message(to, f"⏳ Link đã vào hàng đợi, nhưng {state}. Khi máy đó chạy lại, clip sẽ tự về đây.",
+                await bot.send_message(to, f"⏳ Link đã vào hàng đợi, nhưng {state}{tail}",
                                        reply_parameters=tt_reply(reply_to), **where)
 
 
@@ -4781,8 +4790,11 @@ async def cmd_tiktok(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     text = "Gõ: /tiktok <link TikTok>, hoặc chỉ cần dán link vào chat."
     if uid == OWNER_ID and TT_MODE == "remote":
-        state = await tt_worker_state(ctx.bot) if TT_QUEUE else "chưa đặt TIKTOK_QUEUE_CHAT trong .env"
+        state = await tt_worker_state(ctx.bot, group=bool(TT_GROUP)) if TT_QUEUE else "chưa đặt TIKTOK_QUEUE_CHAT trong .env"
         text += "\nMáy tải ở Việt Nam: " + (state or "đang bật ✅")
+    if uid == OWNER_ID and TT_MODE in ("remote", "local"):
+        probs = await tt_group_problems(ctx.bot)
+        text += "\nNhóm clip: " + ("; ".join(probs) if probs else "sẵn sàng ✅")
     await update.message.reply_text(text)
 
 
@@ -4807,6 +4819,65 @@ def tt_key(chat, thread) -> str:
 
 def tt_is_group(chat) -> bool:
     return bool(TT_GROUP) and (TT_GROUP == str(chat.id) or (chat.username and TT_GROUP.lstrip("@").lower() == chat.username.lower()))
+
+
+async def tt_group_problems(bot) -> list:
+    """Những gì làm bot không thấy hay không làm được việc trong nhóm clip. Rỗng là ổn."""
+    if not TT_GROUP:
+        return ["chưa đặt TIKTOK_GROUP_CHAT trong .env (thêm bot vào nhóm, bot sẽ nhắn mã nhóm)"]
+    try:
+        chat = await bot.get_chat(TT_GROUP)
+        me = await bot.get_chat_member(chat.id, bot.id)
+    except Exception as e:
+        return [f"bot không đọc được nhóm {TT_GROUP} ({type(e).__name__}): mã nhóm sai, hoặc bot chưa ở trong nhóm"]
+    probs = []
+    if me.status != "administrator":
+        probs.append("bot chưa là quản trị nhóm nên không thấy tin forward (vào nhóm → Quản trị viên → thêm bot)")
+    else:
+        if not getattr(me, "can_delete_messages", False):
+            probs.append("bot thiếu quyền Xóa tin nhắn")
+        if not getattr(me, "can_manage_topics", False):
+            probs.append("bot thiếu quyền Quản lý chủ đề")
+    if not chat.is_forum:
+        probs.append("nhóm chưa bật Chủ đề (Topics)")
+    return probs
+
+
+async def tt_group_check(bot):
+    """Lúc bật bot: nhóm clip có vấn đề thì nhắn riêng cho chủ một lần, để không phải đoán vì sao bot im lặng."""
+    if not TT_GROUP or TT_MODE not in ("remote", "local"):
+        return
+    probs = await tt_group_problems(bot)
+    if TT_MODE == "remote" and not TT_QUEUE:
+        probs.append("chưa đặt TIKTOK_QUEUE_CHAT trong .env")
+    if probs:
+        with contextlib.suppress(Exception):
+            await bot.send_message(OWNER_ID, "⚠ Nhóm clip TikTok chưa sẵn sàng:\n- " + "\n- ".join(probs)
+                                   + "\nSửa xong gõ /tiktok để kiểm tra lại.")
+
+
+async def on_tt_my_member(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Chủ vừa thêm bot vào một nhóm, hay đổi quyền của bot ở đó: nhắn riêng mã nhóm và bot đã là quản trị chưa.
+    Nhờ vậy không cần bot phải thấy tin nào trong nhóm mới biết mã nhóm."""
+    cm = update.my_chat_member
+    if not cm or not cm.from_user or cm.from_user.id != OWNER_ID or cm.chat.type not in ("group", "supergroup"):
+        return
+    new = cm.new_chat_member.status
+    if new in ("left", "kicked"):
+        return
+    lines = [f"Bot đang ở nhóm «{cm.chat.title}», mã nhóm {cm.chat.id}."]
+    if not tt_is_group(cm.chat):
+        lines.append("Nếu đây là nhóm clip TikTok, ghi dòng này vào .env của bot (máy ở Nga) rồi bật lại bot:\n"
+                     f"TIKTOK_GROUP_CHAT={cm.chat.id}")
+    if new != "administrator":
+        lines.append("Bot chưa là quản trị nên chưa thấy tin forward trong nhóm. Vào nhóm → Quản trị viên → thêm bot, "
+                     "bật Xóa tin nhắn và Quản lý chủ đề.")
+    elif tt_is_group(cm.chat):
+        lines.append("Bot đã là quản trị nhóm clip ✅")
+    if cm.chat.type == "group" or not getattr(cm.chat, "is_forum", False):
+        lines.append("Nhớ bật Chủ đề (Topics) cho nhóm.")
+    with contextlib.suppress(Exception):
+        await ctx.bot.send_message(OWNER_ID, "\n".join(lines))
 
 
 def tt_note_topic(m):
@@ -4862,6 +4933,14 @@ async def on_group_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     Chỉ nhận tin của chủ trong đúng nhóm ghi ở TIKTOK_GROUP_CHAT."""
     m = update.message
     u = update.effective_user
+    if m and tt_is_group(m.chat) and m.sender_chat and m.sender_chat.id == m.chat_id and tt_links(m):
+        # tin gửi «ẩn danh» với tư cách quản trị: Telegram không cho biết ai gửi, nên bot không nhận; báo chủ một lần
+        if m.chat_id not in tt_seen_groups:
+            tt_seen_groups.add(m.chat_id)
+            with contextlib.suppress(Exception):
+                await ctx.bot.send_message(OWNER_ID, f"Bot thấy link TikTok gửi ẩn danh trong nhóm «{m.chat.title}» nên không biết là bạn. "
+                                                     "Vào nhóm → Quản trị viên → chọn chính bạn → tắt «Ẩn danh» (Remain anonymous), rồi forward lại.")
+        return
     if not m or not u or u.id != OWNER_ID or TT_MODE not in ("remote", "local"):
         return
     if not tt_is_group(m.chat):
@@ -4996,6 +5075,7 @@ async def post_init(app: Application):
         await app.bot.set_my_commands(COMMANDS)
     except Exception as e:
         logging.warning("Không đặt được menu lệnh: %s", type(e).__name__)
+    app.create_task(tt_group_check(app.bot))
 
 
 def main():
@@ -5014,6 +5094,7 @@ def main():
     app.add_handler(MessageHandler(filters.ChatType.GROUPS, on_group_message))  # nhóm chỉ dùng cho clip TikTok; lệnh khác không chạy ở đó
     app.add_handler(MessageReactionHandler(on_tt_reaction, chat_id=int(TT_GROUP)) if TT_GROUP.lstrip("-").isdigit()
                     else MessageReactionHandler(on_tt_reaction))
+    app.add_handler(ChatMemberHandler(on_tt_my_member, ChatMemberHandler.MY_CHAT_MEMBER))
     app.add_handler(CommandHandler("tiep", cmd_tiep))
     app.add_handler(CommandHandler("login", cmd_login))
     app.add_handler(CommandHandler("tiktok", cmd_tiktok))
