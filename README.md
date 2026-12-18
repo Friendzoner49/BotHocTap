@@ -22,7 +22,7 @@ Telegram ──► bot (python-telegram-bot, long polling, runs in the tray on y
               │
               ├─ login / owner check ───── strangers get silence
               ├─ active mode? (checked FIRST, before any guessing)
-              │     password prompt → web-AI import (/nhapai) → /capnhat session → Claude mode → /notebook mode → "✍" pending argument
+              │     password prompt → /capnhat session → Claude mode → /notebook mode → "✍" pending argument
               ├─ natural-language rules: debts ("Bình nợ 13k"), to-dos, "find me file …"
               └─ otherwise: question answering (RAG)
                     question ─► local index (bge-m3 embeddings, GPU) ─► top chunks
@@ -36,10 +36,10 @@ Telegram ──► bot (python-telegram-bot, long polling, runs in the tray on y
 ### Finding and opening files
 `kfind.py` keeps an in-memory **name index** (built in a background thread) of the course folder and, for the owner, the whole drive. Search ignores case and diacritics ("tu duy he thong" finds "tư duy hệ thống"). No exact hit → closest names are suggested. Secrets (`.env`, `password.json`, tokens, keys) never appear; other logged-in users only see the course folder. `/open` refuses runnable file types.
 
-### Claude mode (owner only)
-`/model claude` links the bot to the newest saved Claude Code session of this project; `/agent` lists every session on the machine (sessions outside the bot's drive are shown but cannot be joined) or starts a new one. You type the **password every time you enter**; the message holding it is deleted. In the mode every normal message goes to that session through `claude -p --resume`. Claude gets Read/Glob/Grep/Edit/Write on the drive but **no shell tool**: a command can only be proposed as a `CHẠY:` line, which the bot shows with ✅ Run / ❌ Cancel buttons. Reading secrets and editing the bot's frozen data files are denied by permission rules. The mode expires after 30 idle minutes.
+### Away mode (owner only)
+`/dira` asks for the **password every time**, then starts Claude Code Remote Control in a `RemoteControl` folder next to the bot (`RC_DIR` to change); you drive that session from the Claude app on your phone and answer its permission prompts there. It runs with default permissions, does not inherit the bot's `.env` secrets, and switches itself off after 2–12 hours (or on `/tatbot`). Needs a logged-in Claude subscription (`claude auth login`).
 
-Caveats: typing in VS Code and Telegram on the *same* session at the same moment makes the history diverge; and every message re-sends the whole session history, so long sessions cost more tokens (compact first).
+`/obs` (also buttons under `/dira`) stops an OBS recording cleanly through OBS WebSocket (set `OBS_WS_PASSWORD`); it reports a plain error when OBS is closed or nothing is recording.
 
 ### NotebookLM
 `/notebook` picks a notebook; then every normal message is sent **verbatim** to that notebook's own chat (through the `nlm` CLI), so you can compare with the web UI. Buttons under the chat show the notebook's sources, add a file (type a name or send one from the phone) or leave the mode.
@@ -51,11 +51,12 @@ Caveats: typing in VS Code and Telegram on the *same* session at the same moment
 | debts (`congno.py`) | Natural-language debt book ("Bình nợ 13k", "Bình trả 5k"), local JSON, deliberately never written to the wiki or Git. |
 | `/conspect` (`conspect.py`) | Explanation + Russian-language study notes from an assignment and the indexed books. |
 | `/capnhat` | A session: Claude ingests articles dropped in the wiki inbox, lints the wiki every 10 sources, **asks you questions in the chat and remembers the answers**, then you press "Done" to commit and re-index. It also ingests answers from web AIs saved in `raw/ai-web/`, tagged "AI, unverified". |
-| `/nhapai` (`aiweb.py`) | Import a web-AI chat (ChatGPT, Qwen, Claude Web, Gemini app): a share link, pasted text (several messages are merged) or a .txt/.md file is saved to `raw/ai-web/` only; `/capnhat` or the weekly job ingests it. Also logs study time: first/last question time if the share page has them, otherwise 15/30/60/90-minute buttons. |
 | `weekly.py` | Monday 15:00 Task Scheduler job: ingests new course files into the wiki, summarises unanswered questions. |
 | `memory.py` | Long-term memory of the owner's Q&A, auto-summarised at 10 MB. |
 | Drive | Upload a found file to Google Drive (`drive.py`). |
-| `/nghiencuu` (`agentscan.py`, `agentmatrix.py`) | Research other AI agent systems: paste a GitHub link, get a draft evaluation card (metadata + README summary, no code run), later scored on 12 evidence-backed dimensions and merged into a comparison matrix. YouTube links, web articles and files get a summary with a "💎 unusual / surprising" section and the wiki diff; a "🛠 Applied yet?" button checks each method against your own project pages (applied or not, what the wiki says it achieved, how to adopt it). |
+| Connection and `/tatbot` (`netwatch.py`) | When Telegram drops, the bot tries to send the reason right away (only gets through on a flaky link; on a full outage the PC tray icon shows it), then reports duration and reason once it reconnects. `/tatbot` (⏻) before shutting the PC down for the night: the bot stops taking commands; after boot it skips commands sent while off and says how long it was off. The same happens without the button if the PC was off or asleep for 45 minutes or more. |
+| `/nghiencuu` (`agentscan.py`, `agentmatrix.py`) | Research other AI agent systems: paste a GitHub link, get a draft evaluation card (metadata + README summary, no code run), later scored on 12 evidence-backed dimensions and merged into a comparison matrix. YouTube links, web articles and files get a summary with a "💎 unusual / surprising" section and the wiki diff; a "🛠 Applied yet?" button checks each method against your own project pages (applied or not, what the wiki says it achieved, how to adopt it). For YouTube videos this button only appears when the "gatekeeper" sees the video is about AI (keyword rule, no AI call). |
+| TikTok (`tiktok.py`, `tiktok_worker.py`, `tiktok_tray.py`) | Paste a TikTok link: the bot (in Russia, where TikTok is restricted) posts a job to a private queue channel and pins it; a small worker on a machine in Vietnam reads the pinned job, downloads the clip with yt-dlp (no watermark, H.264, compressed under 50 MB with ffmpeg if needed) and sends it straight back to the owner's chat. The worker ships as one `MayTaiTikTok.exe` (built by `dong_goi_may_tai.bat`) that runs in the system tray, starts with Windows and updates yt-dlp daily. Only the main bot polls Telegram, so the two machines never conflict. Links in forwarded messages, photo or video captions, and hidden behind text all work, and every failure ends in a message to the owner. An optional private group with one topic per friend gets each clip back in that friend's topic, numbered «Clip 3/12» in forward order, and remembers where you stopped replying (react ❤ to a clip (the last one counts) or reply to it, then `/tiep`). Allowed friends can paste links too. See `HUONG_DAN_TIKTOK.md`. |
 | Quality of life | A persistent bottom keyboard (Menu + groups), "Recent" buttons for `/find` and `/open`, session size shown before joining Claude mode and a 🗜 button that summarises the session into a fresh one. |
 
 ## Security model
@@ -81,7 +82,7 @@ set_password.bat              # password for other devices and Claude mode
 index_course.bat              # build the local index
 run_bot.bat                   # or: .venv\Scripts\python bot\tray.py  (system tray)
 ```
-Optional: `claude` CLI (Claude mode, `/capnhat`, weekly job), `nlm` CLI (NotebookLM), Ollama (local conspect model), Google Drive credentials (`HUONG_DAN_DRIVE.md`).
+Optional: `claude` CLI (Claude mode, `/capnhat`, weekly job), `nlm` CLI (NotebookLM), Ollama (local conspect model), Google Drive credentials (`HUONG_DAN_DRIVE.md`). TikTok worker on a second machine: `HUONG_DAN_TIKTOK.md`.
 
 ## Commands
 `/menu` opens grouped buttons (the blue Menu button lists the same groups). "▶" items run at once and then offer next-step buttons; "✍" items wait for your next message as their argument. `/help` is generated from the same menu, so it never drifts.

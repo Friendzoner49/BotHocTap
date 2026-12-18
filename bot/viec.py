@@ -17,7 +17,7 @@ HISTORY = ROOT / "viec_lich_su.jsonl"   # mỗi việc đã xong (lúc dọn): n
 LABELS = {"gap": "Gấp", "quantrong": "Quan trọng", "desau": "Để sau"}
 DEFAULT_DAYS = {"gap": 2, "quantrong": 4, "desau": 7}
 HEAD = ("---\ntype: tasks\nproject: bothoctap\nupdated: {d}\nsources: []\n---\n# Việc cần làm\n"
-        "Hub: [[bothoctap]]. Bot Telegram nhắc 9h sáng và hỏi lại buổi tối với việc Gấp; tích [x] khi xong (bot hoặc Obsidian đều được), sáng hôm sau bot xóa các dòng đã tích.\n\n")
+        "Hub: [[bothoctap]]. Bot Telegram nhắc 9h sáng và hỏi lại buổi tối với việc Gấp (còn ≤ 1 ngày thì có nút dời hạn thêm 3 ngày); tích [x] khi xong (bot hoặc Obsidian đều được), sáng hôm sau bot xóa các dòng đã tích.\n\n")
 ITEM = re.compile(r"^- \[([ xX])\] #(\d+) (.*?)(?: · thêm (\d{4}-\d\d-\d\d))?(?: · (?:hạn|hỏi lại) (\d{4}-\d\d-\d\d))?(?: · 🔗 (.+?))?\s*$")
 
 
@@ -209,6 +209,26 @@ def update(item_id: int, **kw) -> dict | None:
         it.update(kw)
         save(items)
     return it
+
+
+POSTPONE_DAYS = 3
+
+
+def can_postpone(it: dict) -> bool:
+    """Việc có hạn thật, chưa xong, còn ≤ 1 ngày (kể cả hôm nay, quá hạn) → cho dời hạn."""
+    return it["label"] != "desau" and not it.get("done") and (it["due"] - date.today()).days <= 1
+
+
+def postpone(item_id: int, old_due: date) -> tuple[dict | None, bool]:
+    """Dời hạn thêm 3 ngày (quá hạn thì tính từ hôm nay). Trả (việc, đã dời?).
+    Hạn đã khác old_due (bấm hai lần, vừa sửa) hoặc việc đã xong thì không dời."""
+    it = next((i for i in load() if i["id"] == item_id), None)
+    if not it or it.get("done") or it["label"] == "desau" or it["due"] != old_due:
+        return it, False
+    due = max(it["due"], date.today()) + timedelta(days=POSTPONE_DAYS)
+    it = update(item_id, due=due, label=label_for(due))
+    bump(item_id, "hoan")  # tính là một lần hoãn, hiện ở «Hay bị hoãn» của báo cáo tuần
+    return it, True
 
 
 def promote() -> list[dict]:

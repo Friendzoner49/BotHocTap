@@ -12,6 +12,7 @@ python-docx
 python-pptx
 pystray
 psutil
+websockets   # OBS remote stop (bot/obsctl.py)
 requests
 sentence-transformers
 torch   # install the CUDA build from pytorch.org for GPU embeddings

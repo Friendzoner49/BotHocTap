@@ -108,12 +108,21 @@ def run_openrouter(model: str, assign: str, source: str, pages: int) -> str:
     return (d["choices"][0]["message"]["content"] or "").strip()
 
 
+HINT_RE = re.compile(r"^[ \t>*_]*\[\s*(?:Инструкция|Instruction)\b[^\n]*\][ \t*_]*$\n?", re.M | re.I)
+
+
+def strip_hints(text: str) -> str:
+    """Bỏ các dòng «[Инструкция: …]» (ghi chú «trang này nên vẽ gì» mà mô hình viết xen vào phần chép tay): quy tắc trong lời nhắc vẫn giữ,
+    nhưng dòng đó không được nằm trong file để khỏi chép nhầm. Chỉ bỏ cả dòng; không đụng sơ đồ/code."""
+    return re.sub(r"\n{3,}", "\n\n", HINT_RE.sub("", text))
+
+
 def split_result(res: str):
-    """(phần 1 tiếng Việt để đọc trong chat, phần 2 conspect để lưu file .md)."""
+    """(phần 1 tiếng Việt để đọc trong chat, phần 2 conspect để lưu file .md; phần 2 đã bỏ dòng «[Инструкция: …]»)."""
     m = re.search(r"^#{0,3}\s*PHẦN 2\b", res, re.M)
     if not m:
         return res, ""
-    return res[:m.start()].strip(), res[m.start():].strip()
+    return res[:m.start()].strip(), strip_hints(res[m.start():]).strip()
 
 
 def run_ollama(model: str, assign: str, source: str, pages: int) -> str:

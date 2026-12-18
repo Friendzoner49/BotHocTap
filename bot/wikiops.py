@@ -35,7 +35,7 @@ LINT_PROMPT = (
 )
 
 
-# ---------- Câu trả lời từ AI web (ChatGPT, Qwen, Claude Web, app Gemini…): chủ thả file vào raw/ai-web/ (hoặc nhập qua /nhapai) ----------
+# ---------- Câu trả lời từ AI web (ChatGPT, Qwen, Claude Web, app Gemini…): chủ thả file vào raw/ai-web/ ----------
 AIWEB_NAMES = {"chatgpt": "ChatGPT", "gpt": "ChatGPT", "openai": "ChatGPT", "qwen": "Qwen", "gemini": "Gemini (app web)",
                "claude": "Claude Web", "notebooklm": "NotebookLM", "notebook": "NotebookLM", "deepseek": "DeepSeek",
                "grok": "Grok", "perplexity": "Perplexity", "copilot": "Copilot"}

@@ -7,7 +7,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / "net_state.json"  # gitignore; bot tự ghi, không sửa tay
-NOTIFY_MIN = 120  # mất kết nối ngắn hơn (giây) thì chỉ ghi lại, không nhắn
+NOTIFY_MIN = 300  # mất kết nối ngắn hơn (giây) thì chỉ ghi lại, không nhắn (VPN chập chờn 25 giây–2 phút liên tục: nhắn hết thì spam cả đêm)
+LIVE_MIN = 300  # đang mất kết nối lâu hơn mức này mới thử nhắn ngay «đang chập chờn»
+BEAT = ROOT / "bot_alive.txt"  # nhịp sống: bot ghi giờ mỗi vòng net_loop, CẢ khi mất mạng (khác last_ok chỉ ghi khi có mạng)
+OFF = ROOT / "bot_off.json"  # {"at": giờ}: chủ bấm ⏻ Tắt bot; bật máy/bot lại thì tự xóa
+OFF_GAP = 45 * 60  # nhịp sống ngắt quãng lâu hơn mức này = máy tắt/ngủ → bỏ các tin gửi trong khoảng đó
 _lock = threading.Lock()
 
 
@@ -91,6 +95,70 @@ def mark_start():
         _save(d)
 
 
+def beat(now: float = None):
+    try:
+        BEAT.write_text(str(now or time.time()), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def last_beat() -> float:
+    try:
+        return float(BEAT.read_text(encoding="utf-8").strip())
+    except Exception:
+        return 0.0
+
+
+def set_off(on: bool):
+    try:
+        if on:
+            OFF.write_text(json.dumps({"at": time.time()}), encoding="utf-8")
+        else:
+            OFF.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def off_at() -> float:
+    try:
+        return float(json.loads(OFF.read_text(encoding="utf-8"))["at"])
+    except Exception:
+        return 0.0
+
+
+def startup_window(now: float = None):
+    """Gọi MỘT lần lúc bot khởi động. Trả về {"from", "to", "why": "button"|"gap"} nếu bot đã tắt (chủ bấm ⏻, hoặc nhịp sống ngắt ≥ OFF_GAP),
+    không thì None. Xóa cờ ⏻ (bật lại = muốn dùng bot). Đợt mất mạng còn treo từ trước khi tắt máy được đóng ở nhịp sống cuối,
+    để không báo nhầm «mất kết nối 9 giờ» lúc sáng."""
+    now = now or time.time()
+    btn, hb = off_at(), last_beat()
+    set_off(False)
+    beat(now)  # ghi nhịp mới NGAY, để vòng net_loop đầu tiên không thấy nhịp cũ rồi mở lại cửa sổ «máy ngủ» lần nữa
+    if btn:
+        win = {"from": btn, "to": now, "why": "button"}
+    elif hb and now - hb >= OFF_GAP:
+        win = {"from": hb, "to": now, "why": "gap"}
+    else:
+        return None
+    with _lock:
+        d = _load()
+        if d.get("down_since"):
+            end = max(d["down_since"], min(hb or win["from"], win["from"]))  # đóng đợt mất mạng ở lúc bot ngừng chạy, không kéo qua đêm
+            closed = {"from": d["down_since"], "to": end, "err": d.get("err", ""), "count": d.get("count", 0)}
+            d["history"] = ([closed] + d.get("history", []))[:10]
+            d["down_since"] = None
+            d["count"] = 0
+            _save(d)
+    return win
+
+
+def off_msg(w: dict, skipped: int) -> str:
+    how = "bạn bấm ⏻ Tắt bot" if w["why"] == "button" else "máy tắt hoặc ngủ"
+    return (f"🟢 Bot đã bật lại. Bot đã tắt {dur(w['to'] - w['from'])} (từ {hm(w['from'])} đến {hm(w['to'])}, {how}).\n"
+            + (f"Đã bỏ qua {skipped} tin/lệnh gửi trong lúc tắt, không làm bù: cần thì gửi lại." if skipped
+               else "Không có tin/lệnh nào gửi trong lúc tắt."))
+
+
 def hm(ts: float) -> str:
     t = time.localtime(ts)
     return time.strftime("%H:%M" if time.strftime("%d%m") == time.strftime("%d%m", t) else "%H:%M %d/%m", t)
@@ -104,8 +172,17 @@ def dur(secs: float) -> str:
 def outage_msg(o: dict) -> str:
     return (f"⚠ Bot vừa MẤT KẾT NỐI Telegram từ {hm(o['from'])} đến {hm(o['to'])} ({dur(o['to'] - o['from'])}).\n"
             f"Lý do: {o['err']}.\n"
-            "Tin bạn gửi trong lúc đó: Telegram giữ lại và bot đang trả lời bù ngay bây giờ (nếu chưa thấy trả lời, gửi lại). "
+            "Tin bạn gửi trong lúc mất mạng (máy vẫn bật): Telegram giữ lại và bot đang trả lời bù ngay bây giờ (nếu chưa thấy trả lời, gửi lại). "
             "Nhắc việc bị lỡ sẽ được gửi bù.")
+
+
+def back_msg(o: dict) -> str:
+    return f"🟢 Kết nối Telegram ổn lại lúc {hm(o['to'])} (chập chờn {dur(o['to'] - o['from'])})."
+
+
+def live_msg(err: str) -> str:
+    return (f"🔴 Kết nối Telegram đang chập chờn từ {hm(time.time())}.\nLý do: {err}.\n"
+            "Bot vẫn chạy và tự nối lại; khi ổn định sẽ báo lại tổng thời gian.")
 
 
 def summary() -> str:

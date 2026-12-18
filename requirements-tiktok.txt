@@ -1,0 +1,6 @@
+# Chỉ cho máy tải TikTok (bot/tiktok_tray.py, bot/tiktok_worker.py) hoặc TIKTOK_MODE=local. Máy chạy bot chính ở Nga không cần.
+yt-dlp[default,curl-cffi]   # curl-cffi: TikTok đòi giả trình duyệt, thiếu nó hay bị chặn
+requests
+python-dotenv
+pystray                     # biểu tượng dưới khay
+Pillow

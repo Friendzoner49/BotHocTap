@@ -6,11 +6,11 @@ Trợ lý Telegram cá nhân chạy **ngay trên PC của bạn**. Bot trả l�
 
 Ban đầu chỉ là bot ôn bài (RAG trên ghi chú bài giảng), sau lớn dần thành một trợ lý nhỏ. Bot thiết kế cho **một chủ**; người khác chỉ dùng được phần học tập.
 
-> Tình trạng: dự án cá nhân, tác giả dùng hằng ngày. Phần làm ngày 05/11/2026 (chế độ Claude, chọn phiên, tìm file cả ổ, menu mới) tác giả đã thử trên Telegram thật; nút «Thêm file» của notebook mới hơn nên mới thử bằng script.
+> Tình trạng: dự án cá nhân, tác giả dùng hằng ngày. Phần Remote Control (`/dira`) và nút OBS mới làm, chưa thử thật trên Telegram.
 
 ## Mục tiêu thiết kế
 
-1. **Ít token Claude.** Mặc định Gemini (gói miễn phí) trả lời; mô hình cục bộ lo nhúng chữ và OCR; Claude chỉ chạy khi bạn chủ động vào chế độ Claude, trong việc cập nhật wiki hằng tuần, và trong `/capnhat`.
+1. **Ít token Claude.** Mặc định Gemini (gói miễn phí) trả lời; mô hình cục bộ lo nhúng chữ và OCR; Claude chỉ chạy khi bạn chủ động (nút 🤖 của `/nghiencuu`, `/agent`), trong việc cập nhật wiki hằng tuần, và trong `/capnhat`.
 2. **Chính xác.** Câu trả lời dựa trên các đoạn lấy từ chính file của bạn, có nguồn và một dòng cho biết độ khớp.
 3. **Làm được việc trên PC mà vẫn an toàn.** Điện thoại là mắt xích yếu nhất, nên chế độ mạnh cần mật khẩu, lệnh cần bấm nút, file bí mật bị chặn.
 4. **Chạy được khi không còn Claude.** Hết gói Claude thì bot vẫn chạy (Gemini + chỉ mục cục bộ + file dữ liệu cục bộ).
@@ -22,7 +22,7 @@ Telegram ──► bot (python-telegram-bot, polling, chạy ở khay hệ thố
               │
               ├─ đăng nhập / kiểm tra chủ ───── người lạ: im lặng
               ├─ đang ở chế độ nào? (xét TRƯỚC mọi luật đoán ý)
-              │     chờ mật khẩu → nhập AI web (/nhapai) → phiên /capnhat → chế độ Claude → chế độ /notebook → tham số của nút «✍»
+              │     chờ mật khẩu → phiên /capnhat → chế độ /notebook → tham số của nút «✍»
               ├─ luật câu tự nhiên: nợ («Bình nợ 13k»), việc, «tìm cho tôi file …»
               └─ còn lại: hỏi đáp (RAG)
                     câu hỏi ─► chỉ mục cục bộ (bge-m3, GPU) ─► các đoạn gần nhất
@@ -36,8 +36,8 @@ Telegram ──► bot (python-telegram-bot, polling, chạy ở khay hệ thố
 ### Tìm và mở file
 `kfind.py` giữ **chỉ mục tên file** trong bộ nhớ (dựng ở luồng nền) cho thư mục môn học và, với chủ, cả ổ đĩa. Tìm không phân biệt hoa thường và dấu («tu duy he thong» ra «tư duy hệ thống»). Không khớp đúng thì gợi ý tên gần giống. File bí mật (`.env`, `password.json`, token, khóa) không bao giờ hiện; người đăng nhập thường chỉ thấy thư mục môn học. `/open` từ chối các loại file chạy được.
 
-### Chế độ Claude (chỉ chủ)
-`/model claude` nối bot vào phiên Claude Code đã lưu mới nhất của dự án; `/agent` liệt kê mọi phiên trên máy (phiên ngoài ổ của bot chỉ hiện tên, không nối được) hoặc mở phiên mới. Bạn nhập **mật khẩu mỗi lần vào**; tin chứa mật khẩu bị xóa. Trong chế độ này mọi tin nhắn thường gửi vào phiên đó qua `claude -p --resume`. Claude có Read/Glob/Grep/Edit/Write trên ổ nhưng **không có công cụ chạy lệnh**: lệnh chỉ được đề xuất bằng dòng `CHẠY:`, bot hiện kèm nút ✅ Chạy / ❌ Hủy. Đọc file bí mật và sửa file dữ liệu đóng băng của bot bị chặn bằng luật quyền. Chế độ tự thoát sau 30 phút không nhắn.
+### Chế độ ra ngoài (chỉ chủ)
+`/dira` hỏi **mật khẩu mỗi lần**, rồi bật Remote Control của Claude Code trong thư mục `RemoteControl` cạnh thư mục bot (đổi bằng `RC_DIR`); bạn điều khiển phiên đó từ app Claude trên điện thoại và duyệt các câu xin phép ngay trên app. Phiên chạy quyền mặc định, không thừa hưởng khóa trong `.env` của bot, tự tắt sau 2–12 giờ (hoặc khi `/tatbot`). Cần đăng nhập gói Claude (`claude auth login`). `/obs` (và nút dưới `/dira`) dừng ghi hình OBS đúng cách qua OBS WebSocket (đặt `OBS_WS_PASSWORD`); OBS đóng hoặc không có bản ghi nào thì báo lỗi rõ.
 
 Lưu ý: gõ ở VS Code và Telegram trên *cùng một* phiên cùng lúc sẽ làm lịch sử lệch nhau; và mỗi tin nhắn gửi lại toàn bộ lịch sử phiên nên phiên dài tốn nhiều token (nên nén trước).
 
@@ -51,12 +51,13 @@ Lưu ý: gõ ở VS Code và Telegram trên *cùng một* phiên cùng lúc sẽ
 | sổ nợ (`congno.py`) | Sổ nợ nói tự nhiên («Bình nợ 13k», «Bình trả 5k»), JSON cục bộ, cố ý không ghi vào wiki hay Git. |
 | `/conspect` (`conspect.py`) | Giải thích + conspect tiếng Nga từ đề bài và sách đã lập chỉ mục. |
 | `/capnhat` | Một phiên: Claude nạp bài trong inbox wiki, kiểm tra wiki mỗi 10 nguồn, **hỏi bạn ngay trong chat và nhớ câu trả lời**, bạn bấm «Xong» để lưu và lập lại chỉ mục. Lệnh này cũng nạp câu trả lời AI web nằm trong `raw/ai-web/`, kèm nhãn «AI, chưa kiểm chứng». |
-| `/nhapai` (`aiweb.py`) | Nhập cuộc chat với AI web (ChatGPT, Qwen, Claude Web, app Gemini): link chia sẻ, chữ dán (nhiều tin được gom lại) hoặc file .txt/.md, chỉ lưu vào `raw/ai-web/`; `/capnhat` hoặc lần chạy hằng tuần sẽ nạp. Kèm ghi giờ học: giờ câu đầu/câu cuối nếu trang chia sẻ có, không thì nút 15/30/60/90 phút. |
 | `weekly.py` | Việc thứ Hai 15:00 (Task Scheduler): nạp file môn mới vào wiki, tổng hợp câu hỏi chưa trả lời được. |
 | `memory.py` | Bộ nhớ dài hạn các câu hỏi-đáp của chủ, tự tóm tắt khi đạt 10 MB. |
 | Drive | Đưa file tìm được lên Google Drive (`drive.py`). |
-| `/nghiencuu` (`agentscan.py`, `agentmatrix.py`) | Nghiên cứu các hệ thống AI Agent khác: dán link GitHub, bot tạo thẻ đánh giá nháp (thông tin repo + tóm tắt README, không chạy mã), sau đó chấm 12 chiều có bằng chứng và gộp vào bảng so sánh. Link YouTube, bài viết, file: bản tóm tắt có mục «💎 điểm độc, lạ» và điểm mới so với wiki; nút «🛠 Đã áp dụng chưa?» đối chiếu từng phương pháp với trang dự án của bạn (đã áp dụng chưa, wiki ghi hiệu quả ra sao, cách tích hợp). |
-| Tiện dùng | Thanh nút cố định ở đáy (Menu + các nhóm), nút «Gần đây» cho `/find` và `/open`, hiện cỡ phiên trước khi nối chế độ Claude và nút 🗜 tóm tắt phiên sang phiên mới. |
+| Kết nối và `/tatbot` (`netwatch.py`) | Mất kết nối Telegram: bot thử nhắn ngay lý do (chỉ tới được khi mạng chập chờn; mất hẳn thì biểu tượng khay trên PC báo), có lại là báo thời gian và lý do. `/tatbot` (⏻) trước khi tắt máy qua đêm: bot ngừng nhận lệnh; bật máy lại thì không làm bù lệnh gửi lúc tắt và báo đã tắt bao lâu. Quên bấm cũng vậy nếu máy tắt hoặc ngủ từ 45 phút trở lên. |
+| `/nghiencuu` (`agentscan.py`, `agentmatrix.py`) | Nghiên cứu các hệ thống AI Agent khác: dán link GitHub, bot tạo thẻ đánh giá nháp (thông tin repo + tóm tắt README, không chạy mã), sau đó chấm 12 chiều có bằng chứng và gộp vào bảng so sánh. Link YouTube, bài viết, file: bản tóm tắt có mục «💎 điểm độc, lạ» và điểm mới so với wiki; nút «🛠 Đã áp dụng chưa?» đối chiếu từng phương pháp với trang dự án của bạn (đã áp dụng chưa, wiki ghi hiệu quả ra sao, cách tích hợp). Với video YouTube, nút này chỉ hiện khi «người gác cửa» thấy video nói về AI (luật từ khóa, không tốn lượt AI). |
+| TikTok (`tiktok.py`, `tiktok_worker.py`, `tiktok_tray.py`) | Dán link TikTok: bot ở Nga đăng phiếu việc vào một kênh riêng tư và ghim; máy tải ở Việt Nam đọc tin ghim, tải clip bằng yt-dlp (không logo, H.264, nén dưới 50 MB bằng ffmpeg nếu cần) rồi gửi thẳng về chat của chủ. Máy tải là một file `MayTaiTikTok.exe` (đóng gói bằng `dong_goi_may_tai.bat`) chạy ngầm dưới khay, tự bật cùng Windows, tự cập nhật yt-dlp mỗi ngày. Chỉ bot chính nhận tin nên hai máy không tranh nhau. Link trong tin forward, chú thích ảnh hay video, hay ẩn sau chữ đều được, và lỗi nào cũng có tin báo cho chủ. Nhóm riêng có chủ đề (tùy chọn), mỗi người bạn một chủ đề: clip về đúng chủ đề, đánh số «Clip 3/12» theo thứ tự forward, và nhớ chỗ bạn đã rep tới (thả tim vào clip, clip thả sau cùng là mốc, rồi `/tiep`). Bạn bè được cho phép cũng dán link được. Xem `HUONG_DAN_TIKTOK.md`. |
+| Tiện dùng | Thanh nút cố định ở đáy (Menu + các nhóm), nút «Gần đây» cho `/find` và `/open`. |
 
 ## Mô hình an toàn
 
@@ -65,7 +66,7 @@ Lưu ý: gõ ở VS Code và Telegram trên *cùng một* phiên cùng lúc sẽ
 | Người lạ | không gì cả, bot im lặng |
 | Đăng nhập bằng mật khẩu (30 phút) | hỏi đáp, `/find` và tải file trong thư mục môn, `/conspect`, Drive, `/agent` chỉ đọc |
 | Chủ (ID Telegram trong `.env`) | tất cả trên và trên cả ổ, `/open`, `/screen`, `/status`, `/notebook`, nợ, việc, `/capnhat` |
-| Chủ + mật khẩu (chế độ Claude) | Claude sửa file trên ổ; lệnh vẫn phải bấm ✅ |
+| Chủ + mật khẩu (`/dira`) | mở Remote Control: Claude Code chạy trên máy, xin phép trên app Claude |
 
 Quy tắc khác: `CLAUDE*.md`, dữ liệu cá nhân và chỉ mục không bao giờ đưa lên Git; `.env` chứa mọi khóa và đường dẫn; chữ lấy từ file hay trang web được coi là dữ liệu, không bao giờ là chỉ dẫn.
 
@@ -77,11 +78,11 @@ Windows 10/11, Python 3.12+, nên có GPU NVIDIA để nhúng chữ (CPU vẫn c
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 copy .env.example .env        # điền giá trị
-set_password.bat              # mật khẩu cho thiết bị khác và chế độ Claude
+set_password.bat              # mật khẩu cho thiết bị khác và /dira
 index_course.bat              # lập chỉ mục cục bộ
 run_bot.bat                   # hoặc: .venv\Scripts\python bot\tray.py  (khay hệ thống)
 ```
-Tùy chọn: công cụ `claude` (chế độ Claude, `/capnhat`, việc hằng tuần), `nlm` (NotebookLM), Ollama (mô hình conspect cục bộ), khóa Google Drive (`HUONG_DAN_DRIVE.md`).
+Tùy chọn: công cụ `claude` (`/dira`, `/capnhat`, việc hằng tuần), `nlm` (NotebookLM), Ollama (mô hình conspect cục bộ), OBS (nút dừng ghi), khóa Google Drive (`HUONG_DAN_DRIVE.md`). Máy tải TikTok ở máy thứ hai: `HUONG_DAN_TIKTOK.md`.
 
 ## Lệnh
 `/menu` mở nút theo nhóm (nút Menu xanh của Telegram liệt kê cùng các nhóm). Mục «▶» chạy ngay rồi hiện nút bước tiếp theo; mục «✍» chờ tin nhắn kế tiếp làm tham số. `/help` được sinh từ chính menu nên không bao giờ lệch.

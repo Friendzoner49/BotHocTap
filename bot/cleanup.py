@@ -60,16 +60,7 @@ def run(course_dir: Path | None = None, dry: bool = False) -> str:
     take("Bản PDF chuyển tạm cho NotebookLM (>30 ngày)", list((ROOT / "nb_convert").glob("*")), 30)
     take("Chữ trích tạm của báo cáo tuần (>30 ngày)", [p for p in (ROOT / "reports").glob("*-texts")], 30)
     take("Báo cáo tuần cũ (>180 ngày)", list((ROOT / "reports").glob("20*.md")), 180)
-    take("Yêu cầu duyệt từ xa bỏ dở", list((ROOT / "decisions").glob("req-*")), 1)
     take("Tin báo tạm của hook Claude (>1 ngày)", list(Path(tempfile.gettempdir()).glob("claude_notify_*.txt")), 1)
-    aw = ROOT / "away.json"
-    if aw.exists():
-        try:
-            import json
-            if float(json.loads(aw.read_text(encoding="utf-8")).get("until", 0)) < time.time():
-                freed += _rm(aw, dry)
-        except Exception:
-            pass
     log = ROOT / "bot.log"  # nhật ký lớn quá 5 MB: giữ 1 MB cuối
     if log.exists() and log.stat().st_size > 5 * 1048576 and not dry:
         try:

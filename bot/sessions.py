@@ -1,110 +1,85 @@
-"""Liệt kê các phiên Claude Code đã lưu trên máy (C:\\Users\\<tên>\\.claude\\projects\\*\\*.jsonl): chỉ đọc đầu file để lấy
-thư mục làm việc (cwd), câu mở đầu và giờ dùng gần nhất. Không sửa, không xóa phiên."""
+"""Sổ các phiên `claude -p` do bot mở (để đặt tên và thống kê token) và thống kê token thật từ nhật ký phiên Claude Code trên máy
+(C:\\Users\\<tên>\\.claude\\projects\\*\\*.jsonl). Chỉ đọc nhật ký, không sửa, không xóa phiên."""
 import json
 import re
 import time
 from pathlib import Path
 
 BASE = Path.home() / ".claude" / "projects"
-HEAD_BYTES = 1_000_000  # chỉ đọc đầu file (phiên dài hàng chục MB; câu đầu có thể kèm ảnh vài trăm KB)
-LIVE_SECS = 600       # dùng trong 10 phút qua = có thể đang mở trong cửa sổ khác
 
 
-def _text_of(msg) -> str:
-    c = msg.get("content") if isinstance(msg, dict) else None
-    if isinstance(c, str):
-        return c
-    if isinstance(c, list):
-        return " ".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
-    return ""
+LEDGER = Path(__file__).resolve().parent.parent / "claude_phien.jsonl"  # sổ các phiên do bot mở: mỗi dòng một phiên
 
 
-def _head(path: Path) -> dict:
-    cwd, title = "", ""
+def new_session(viec: str, ten: str = "") -> list:
+    """Cờ cho `claude -p` mở MỘT phiên có ID biết trước và có tên («bot · <việc> · <tên>», hiện trong lịch sử Claude),
+    đồng thời ghi vào sổ claude_phien.jsonl để thống kê token theo việc. ID phiên = phần tử [1]."""
+    import uuid
+    sid = str(uuid.uuid4())
+    name = f"bot · {viec}" + (f" · {re.sub(r'\s+', ' ', ten).strip()[:50]}" if ten else "")
+    log_session(sid, viec, name)
+    return ["--session-id", sid, "--name", name]
+
+
+def log_session(sid: str, viec: str, ten: str = ""):
+    """Ghi một phiên do bot mở vào sổ."""
     try:
-        with open(path, "rb") as f:
-            raw = f.read(HEAD_BYTES)
-        for line in raw.decode("utf-8", "ignore").splitlines():
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue  # dòng cuối bị cắt dở
-            cwd = cwd or d.get("cwd") or ""
-            if title or d.get("type") != "user" or d.get("isMeta") or d.get("isSidechain"):
-                continue
-            t = re.sub(r"<([\w-]+)[^>]*>.*?</\1>", "", _text_of(d.get("message")), flags=re.S).strip()  # bỏ khối <system-reminder>…
-            if not t or t.startswith("<") or "local-command" in t[:60]:
-                continue
-            title = re.sub(r"\s+", " ", t)[:70]
-            if cwd and title:
-                break
-    except Exception:
+        with LEDGER.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "sid": sid, "viec": viec, "ten": ten}, ensure_ascii=False) + "\n")
+    except OSError:
         pass
-    return {"cwd": cwd, "title": title}
 
 
-def in_drive(cwd: str, root: Path) -> bool:
-    """Thư mục làm việc của phiên có nằm trong ổ chứa bot (K:) không; phiên ngoài ổ này chỉ để xem."""
-    return bool(cwd) and cwd[:2].casefold() == str(root.anchor)[:2].casefold()
-
-
-def list_sessions(root: Path, limit: int = 40) -> list:
-    """Các phiên mới dùng gần nhất (mọi dự án trên máy), mới nhất trước."""
-    try:
-        files = sorted(BASE.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
-    except Exception:
-        return []
-    now = time.time()
-    out = []
-    for p in files:
-        h = _head(p)
-        m = p.stat().st_mtime
-        cwd = h["cwd"]
-        out.append({"id": p.stem, "path": str(p), "cwd": cwd, "project": Path(cwd).name if cwd else p.parent.name, "title": h["title"] or "(chưa có câu hỏi)",
-                    "mtime": m, "ago": now - m, "live": now - m < LIVE_SECS, "ok": in_drive(cwd, root)})
-    return out
-
-
-def newest_for(root: Path, project: str) -> dict | None:
-    """Phiên mới nhất của một dự án (vd. «BotHocTap», là phiên VS Code đang làm việc)."""
-    for s in list_sessions(root, limit=15):
-        if s["ok"] and s["project"].casefold() == project.casefold():
-            return s
-    return None
-
-
-def ago_text(secs: float) -> str:
-    if secs < 90:
-        return "vừa xong"
-    if secs < 5400:
-        return f"{int(secs // 60)} phút trước"
-    if secs < 129600:
-        return f"{int(secs // 3600)} giờ trước"
-    return f"{int(secs // 86400)} ngày trước"
-
-
-def find_path(sid: str) -> str:
-    """Đường dẫn file phiên theo ID (tìm trong mọi dự án)."""
-    for p in BASE.glob(f"*/{sid}.jsonl"):
-        return str(p)
-    return ""
-
-
-def context_tokens(path: str, tail_bytes: int = 600_000) -> int:
-    """Số token ngữ cảnh ở lượt trả lời gần nhất (input + cache), đọc từ cuối file; 0 nếu không đọc được. Đó là cỡ bị gửi lại mỗi tin nhắn."""
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            size = f.tell()
-            f.seek(max(0, size - tail_bytes))
-            raw = f.read()
-        for line in reversed(raw.decode("utf-8", "ignore").splitlines()):
-            try:
-                u = (json.loads(line).get("message") or {}).get("usage")
-            except Exception:
+def usage_stats(days: int = 21) -> dict:
+    """Số token THẬT từ nhật ký các phiên Claude Code trên máy (chỉ đọc), làm cơ sở cho cảnh báo «tốn token hơn».
+    Mỗi lượt trả lời dedupe theo message.id (một lượt nhiều khối bị ghi nhiều dòng cùng usage).
+    «Tải» ≈ input + cache_creation + output + 0,1×cache_read (đọc bộ nhớ đệm rẻ ~10 lần) — ước lượng, không phải công thức hạn mức chính thức."""
+    import json as _j
+    from datetime import datetime, timedelta, timezone
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    turns, per = [], {}
+    for f in BASE.glob("*/*.jsonl"):
+        try:
+            if datetime.fromtimestamp(f.stat().st_mtime, timezone.utc) < since:
                 continue
-            if isinstance(u, dict) and "input_tokens" in u:
-                return int(u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0))
-    except Exception:
-        pass
-    return 0
+            seen = set()
+            with f.open(encoding="utf-8", errors="replace") as fh:
+                for ln in fh:
+                    if '"usage"' not in ln:
+                        continue
+                    try:
+                        d = _j.loads(ln)
+                        m, ts = d.get("message") or {}, d.get("timestamp")
+                        u = m.get("usage")
+                        if not u or not ts or m.get("id") in seen:
+                            continue
+                        seen.add(m.get("id"))
+                        t = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                    except Exception:
+                        continue
+                    if t < since:
+                        continue
+                    i, cc, cr, o = (u.get("input_tokens") or 0), (u.get("cache_creation_input_tokens") or 0), \
+                        (u.get("cache_read_input_tokens") or 0), (u.get("output_tokens") or 0)
+                    load = i + cc + o + cr // 10
+                    turns.append((t, load))
+                    s = per.setdefault(f.parent.name, {"phien": set(), "luot": 0, "tai": 0, "ngu_canh_max": 0, "output": 0})
+                    s["phien"].add(f.stem)
+                    s["luot"] += 1
+                    s["tai"] += load
+                    s["output"] += o
+                    s["ngu_canh_max"] = max(s["ngu_canh_max"], i + cc + cr)
+        except OSError:
+            continue
+    turns.sort()
+    best, j, run = 0, 0, 0
+    for t, load in turns:  # cửa sổ trượt 5 giờ nặng nhất = «một phiên 5 giờ» thật của chủ
+        run += load
+        while turns[j][0] < t - timedelta(hours=5):
+            run -= turns[j][1]
+            j += 1
+        best = max(best, run)
+    proj = {k: {"phien": len(v["phien"]), "luot": v["luot"], "tai_tb_moi_luot": v["tai"] // max(v["luot"], 1),
+                "ngu_canh_lon_nhat": v["ngu_canh_max"], "tai_tong": v["tai"]} for k, v in per.items()}
+    return {"ngay": days, "luot": len(turns), "tai_tong": sum(x[1] for x in turns), "tai_5gio_max": best,
+            "du_an": dict(sorted(proj.items(), key=lambda kv: -kv[1]["tai_tong"])[:8])}

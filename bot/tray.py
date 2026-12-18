@@ -56,7 +56,7 @@ TITLE = "BotHocTap (bấm để xem log)"
 
 
 def net_watch():
-    """Đọc net_state.json do bot ghi: đang mất kết nối Telegram > 90 giây thì đổi chữ biểu tượng và hiện thông báo Windows (1 lần mỗi đợt)."""
+    """Đọc net_state.json do bot ghi: đang mất kết nối Telegram > 5 phút (và không bấm ⏻ Tắt bot) thì đổi chữ biểu tượng và hiện thông báo Windows (1 lần mỗi đợt)."""
     import json
     told = None
     while not state["stop"]:
@@ -69,7 +69,7 @@ def net_watch():
         except Exception:
             continue
         down, now = d.get("down_since"), time.time()
-        if down and now - down > 90 and now - d.get("last_fail", 0) < 300:
+        if down and now - down > 300 and now - d.get("last_fail", 0) < 300 and not (ROOT / "bot_off.json").exists():
             since = time.strftime("%H:%M", time.localtime(down))
             icon.title = f"BotHocTap ⚠ mất kết nối Telegram từ {since}"[:120]
             if told != down:

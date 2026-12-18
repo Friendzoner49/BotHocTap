@@ -5,12 +5,15 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
 import numpy as np
 from google import genai
 from google.genai import types
+
+import gemkeys
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # model bge-m3 đã tải sẵn; tránh tự tải bản mới làm hỏng bộ nhớ đệm
@@ -36,7 +39,7 @@ _client = None
 def client():
     global _client
     if _client is None:
-        _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=60_000))
+        _client = gemkeys.Pool(60_000)  # nhiều key, hết lượt thì đổi key
     return _client
 
 
@@ -156,21 +159,55 @@ def chunk_text(text: str):
 
 
 _model = None
+_model_lock = threading.Lock()  # một lượt mã hóa một lúc; cũng chặn nhả mô hình giữa chừng
+_last_use = 0.0
 
 
 def embed(texts, task):
-    """Embedding cục bộ bằng bge-m3 (không cần mạng/API). task giữ lại cho tương thích."""
+    """Embedding cục bộ bằng bge-m3 (không cần mạng/API). task giữ lại cho tương thích.
+    Mô hình chỉ nạp khi có lượt đầu tiên cần tới, và được nhả lại sau một lúc rảnh (unload_if_idle)."""
+    global _model, _last_use
+    with _model_lock:
+        if _model is None:
+            import torch
+            from sentence_transformers import SentenceTransformer
+            dev = "cuda" if torch.cuda.is_available() else "cpu"
+            _model = SentenceTransformer(EMBED_MODEL, device=dev)
+            _model.max_seq_length = 512
+            if dev == "cuda":
+                _model.half()
+        out = np.asarray(_model.encode(texts, batch_size=32, normalize_embeddings=True,
+                                       show_progress_bar=False), dtype=np.float32)
+        _last_use = time.time()
+        return out
+
+
+def model_loaded() -> bool:
+    return _model is not None
+
+
+def unload_if_idle(idle: float = 600) -> bool:
+    """Nhả bge-m3 khỏi RAM/VRAM nếu quá `idle` giây không ai dùng. True nếu vừa nhả. Đang mã hóa dở thì bỏ qua (lần sau thử lại)."""
     global _model
-    if _model is None:
+    if _model is None or time.time() - _last_use < idle:
+        return False
+    if not _model_lock.acquire(blocking=False):
+        return False
+    try:
+        if _model is None or time.time() - _last_use < idle:
+            return False
+        _model = None
+    finally:
+        _model_lock.release()
+    import gc
+    gc.collect()
+    try:
         import torch
-        from sentence_transformers import SentenceTransformer
-        dev = "cuda" if torch.cuda.is_available() else "cpu"
-        _model = SentenceTransformer(EMBED_MODEL, device=dev)
-        _model.max_seq_length = 512
-        if dev == "cuda":
-            _model.half()
-    return np.asarray(_model.encode(texts, batch_size=32, normalize_embeddings=True,
-                                    show_progress_bar=False), dtype=np.float32)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+    return True
 
 
 def build_index(course_dir: Path, log=print):
@@ -323,6 +360,28 @@ class Index:
             scores = np.where(self.subj == subject, scores, -1)
         top = np.argsort(-scores)[:k]
         return [dict(self.chunks[i], score=float(scores[i])) for i in top if scores[i] > 0]
+
+    def search_kw(self, query: str, subject: str | None = None, k: int = 10, per_file: int = 2, only=None):
+        """Chỉ tìm theo TỪ KHÓA (BM25), KHÔNG nạp bge-m3. only: danh sách chỉ số đoạn được phép (vd các trang dự án). Dùng cho đối chiếu wiki."""
+        if not len(self.chunks):
+            return []
+        kw = self.bm25(query)
+        if subject:
+            kw = np.where(self.subj == subject, kw, 0)
+        if only is not None:
+            m = np.zeros(len(self.chunks), dtype=bool)
+            m[list(only)] = True
+            kw = np.where(m, kw, 0)
+        out, count = [], collections.Counter()
+        for i in np.argsort(-kw)[:max(k * 6, 60)]:
+            f = self.chunks[int(i)]["file"]
+            if kw[i] <= 0 or count[f] >= per_file:
+                continue
+            count[f] += 1
+            out.append(dict(self.chunks[int(i)], score=0.0, kw=float(kw[i])))
+            if len(out) >= k:
+                break
+        return out
 
     def search2(self, query: str, subject: str | None = None, k: int = 10, per_file: int = 3, w_kw: float = 0.4, fb: float = 0.3, name_w: float = 0.03, expand: int = 1):
         """Lai: tìm theo nghĩa (bge-m3) + theo từ khóa (BM25), trộn bằng RRF; trang có nhiều đoạn khớp được cộng điểm; tối đa per_file đoạn mỗi file

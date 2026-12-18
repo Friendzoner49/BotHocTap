@@ -39,6 +39,32 @@ HINTS = {
 LOAI = {"khung", "lap-trinh", "bo-nho", "tro-ly"}
 
 
+def read_retry(path: Path) -> str:
+    """Đọc thẻ: lúc ai đó đang thay file (write_atomic) Windows có thể từ chối mở trong tích tắc → thử lại vài lần thay vì báo lỗi."""
+    for i in range(5):
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(0.05 * (i + 1))
+    return path.read_text(encoding="utf-8")
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Ghi qua file tạm rồi thay thế: bên khác đọc (nút 🛠, ma trận, lượt Claude, lệnh dòng lệnh) không bao giờ thấy file cụt/trống giữa lúc ghi
+    (13/11: thử đọc 2.924 lần lúc ghi lại, 192 lần thấy cụt). Windows có thể từ chối thay khi một chương trình đang mở file (Obsidian…): thử lại
+    vài lần, hết cách mới ghi thẳng như cũ."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for i in range(6):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.2 * (i + 1))
+    path.write_text(text, encoding="utf-8")
+    tmp.unlink(missing_ok=True)
+
+
 def parse_url(u: str):
     m = re.search(r"github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/|$|#|\?)", u.strip() + "/")
     if not m:
@@ -123,6 +149,13 @@ def _summ(rag, types, info, model):
         return (r.text or "").strip()
 
 
+class Done(RuntimeError):
+    """Thẻ đã tầng ≥2: không quét đè, main.py hiện lại kết quả cũ + nút."""
+    def __init__(self, slug: str, fm: dict):
+        super().__init__(f"Thẻ «{slug}» đã đánh giá tầng {fm.get('tang')}, không ghi đè bằng bản quét nhanh.")
+        self.slug, self.fm = slug, fm
+
+
 def slug_of(info: dict) -> str:
     return re.sub(r"[^a-z0-9]+", "-", f"{info['repo']}".lower()).strip("-")
 
@@ -157,7 +190,7 @@ def write_card(info: dict, loai: str, summary: str) -> Path:
     if p.exists():
         old = frontmatter(p.read_text(encoding="utf-8"))
         if int(old.get("tang") or 1) >= 2:
-            raise RuntimeError(f"Thẻ «{p.stem}» đã đánh giá tầng {old.get('tang')}, không ghi đè bằng bản quét nhanh.")
+            raise Done(p.stem, old)
     hs = hints(info)
     hint_lines = [f"- {dict(DIMS)[k]}: README/thư mục có nhắc {', '.join(v)} ⚠ chỉ là gợi ý từ khóa, cần đọc mã mới chấm" for k, v in hs.items()] or ["- (không có từ khóa nổi bật)"]
     dim_front = NL.join(f"  {k}: " for k, _ in DIMS)
@@ -223,7 +256,7 @@ Thẻ đánh giá theo [[danh-gia-he-thong-agent]]. **Tầng 1 (quét nhanh): ch
 ## Khuyến nghị
 (dùng / học ý tưởng / bỏ, kèm lý do một dòng; điền sau tầng 2)
 """
-    p.write_text(body, encoding="utf-8")
+    write_atomic(p, body)
     return p
 
 
@@ -231,6 +264,11 @@ def scan(url: str, loai: str = "khung") -> dict:
     owner, repo = parse_url(url)
     info = collect(owner, repo)
     loai = loai if loai in LOAI else "khung"
+    old = CARD_DIR / f"{slug_of(info)}.md" if CARD_DIR else None
+    if old and old.exists():  # đã tầng ≥2 → báo ngay, khỏi tốn lượt Gemini tóm tắt README
+        fm = frontmatter(old.read_text(encoding="utf-8"))
+        if int(fm.get("tang") or 1) >= 2:
+            raise Done(old.stem, fm)
     p = write_card(info, loai, ai_summary(info))
     info["card"] = str(p)
     info["hints"] = hints(info)

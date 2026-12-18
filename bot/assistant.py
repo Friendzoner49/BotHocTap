@@ -32,7 +32,10 @@ PLAN_PROMPT = (
     "- search: câu/từ khóa để tra trong nội dung tài liệu đã lập chỉ mục khi hỏi kiến thức, bài tập, khái niệm; để trống nếu chỉ hỏi về thư mục/file.\n"
     "- subject: tên thư mục môn (tiếng Nga) nếu muốn giới hạn tra cứu theo môn, không thì để trống.\n"
     "- send: đường dẫn hoặc từ khóa tên file nếu người dùng muốn NHẬN file (gửi/tải/cho tôi file).\n"
-    "Trò chuyện thường (chào hỏi, cảm ơn) → tất cả để trống. Không bịa đường dẫn ngoài cây."
+    "- Hỏi về một môn («có đọc được môn X không», «môn X có gì», «môn X học gì») → dirs = thư mục môn đó; tên viết tắt (vd «BI») "
+    "khớp với chữ trong tên thư mục (vd «Информационные технологии в BI»).\n"
+    "Chỉ khi CHỈ có chào hỏi/cảm ơn, không kèm yêu cầu nào → tất cả để trống. Câu có lời chào KÈM câu hỏi/yêu cầu thì vẫn lập kế hoạch "
+    "cho câu hỏi đó. Không bịa đường dẫn ngoài cây."
 )
 
 ANSWER_PROMPT = (
@@ -208,8 +211,25 @@ def plan(gem, model: str, hist: list, question: str, sc: Scope) -> dict:
     def lst(k):
         v = d.get(k) or []
         return [str(x) for x in v][:6] if isinstance(v, list) else []
-    return {"dirs": lst("dirs"), "read": lst("read"), "find": lst("find"), "send": lst("send"),
-            "search": str(d.get("search") or "")[:300], "subject": str(d.get("subject") or "")[:120], "deep": bool(d.get("deep"))}
+    out = {"dirs": lst("dirs"), "read": lst("read"), "find": lst("find"), "send": lst("send"),
+           "search": str(d.get("search") or "")[:300], "subject": str(d.get("subject") or "")[:120], "deep": bool(d.get("deep"))}
+    if not out["dirs"]:  # lưới an toàn: câu nhắc đúng chữ Latin trong tên thư mục môn (vd «BI», «SQL») mà mô hình bỏ sót
+        out["dirs"] = subject_dirs(sc, question)
+    return out
+
+
+def subject_dirs(sc: Scope, question: str) -> list:
+    """Thư mục môn (cấp 1–2 của cây) có từ Latin ≥ 2 chữ trong tên xuất hiện nguyên từ trong câu hỏi. Mã thuần, không gọi AI."""
+    found = []
+    for rel in sc.tree().splitlines():
+        if rel == "…" or rel.count("\\") + rel.count("/") > 1:
+            continue
+        name = re.split(r"[\\/]", rel)[-1]
+        for tok in re.findall(r"[A-Za-z][A-Za-z0-9+#]+", name):
+            if re.search(r"(?<![A-Za-z0-9])" + re.escape(tok) + r"(?![A-Za-z0-9])", question, re.I if len(tok) > 3 else 0):
+                found.append(rel)
+                break
+    return found[:3]
 
 
 def gather(sc: Scope, pl: dict) -> str:
