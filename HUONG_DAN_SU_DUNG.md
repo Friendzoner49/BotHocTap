@@ -166,6 +166,7 @@ Bot ở Nga không xem được TikTok, nên một máy ở Việt Nam tải h�
 - **Trong nhóm clip** (mỗi người bạn một chủ đề): forward link vào đúng chủ đề của người bạn đó. Bot thả 👀, rồi clip về ngay trong chủ đề, trả lời vào tin forward, dòng đầu ghi **«Clip 3/12»**.
 - **Nhớ chỗ đã rep:** rep bạn tới clip nào thì **thả tim ❤** vào clip đó (hoặc trả lời clip đó). Thả tim nhiều clip thì clip thả sau cùng là mốc. Bot thả 👌 lên clip đang là mốc.
 - **Tiếp tục lần sau:** gõ `/tiep` trong chủ đề để nhảy về mốc; gõ `/tiep` trong chat riêng để xem mốc của mọi chủ đề.
+- **Dọn nhóm clip:** gõ `/reset` trong một chủ đề để xóa sạch chủ đề đó (bot tạo lại chủ đề trống cùng tên), hoặc trong mục Chung để xóa hết tin cả nhóm mà vẫn giữ các chủ đề. Bot hỏi lại bằng nút trước khi xóa. Chi tiết ở HUONG_DAN_TIKTOK.md, mục 4.1.
 - `/tiktok` không kèm link: xem máy tải ở Việt Nam đang bật hay tắt, và dòng «Nhóm clip» cho biết nhóm đã cài đúng chưa.
 - Khi bạn thêm bot vào nhóm, bot nhắn riêng mã nhóm để ghi vào `.env`. Lúc khởi động, nhóm còn thiếu gì (bot chưa là quản trị, chưa bật Chủ đề) thì bot nhắn danh sách cần sửa. Máy tải ở Việt Nam là bản cũ thì bot báo ngay trong chủ đề.
 - Lỗi nào cũng có tin «❌ TikTok: …» kèm link (clip riêng tư, bài ảnh, quá 50 MB, máy tải tắt…).

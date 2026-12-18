@@ -35,6 +35,7 @@ import agentmatrix as bmatrix
 import agentcode as bcode
 from datetime import date, timedelta
 from types import SimpleNamespace
+from telegram.error import RetryAfter
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ReplyKeyboardMarkup, ReplyKeyboardRemove, ReplyParameters, Update
 from telegram.ext import (Application, ApplicationHandlerStop, CallbackQueryHandler, ChatMemberHandler, CommandHandler, ContextTypes, MessageHandler,
                           MessageReactionHandler, TypeHandler, filters)
@@ -4893,8 +4894,11 @@ def tt_note_topic(m):
     if m.is_topic_message and r and r.forum_topic_created:
         d = tt_marks_load()
         k = tt_key(m.chat_id, m.message_thread_id)
-        if d.setdefault("topics", {}).get(k) != r.forum_topic_created.name:
+        icon = getattr(r.forum_topic_created, "icon_color", None)
+        if d.setdefault("topics", {}).get(k) != r.forum_topic_created.name or (icon and d.get("icons", {}).get(k) != icon):
             d["topics"][k] = r.forum_topic_created.name
+            if icon:
+                d.setdefault("icons", {})[k] = icon  # /reset tạo lại chủ đề cùng màu
             tt_marks_save(d)
 
 
@@ -5026,6 +5030,159 @@ async def tt_route(m, ctx):
     return None
 
 
+# --- /reset trong nhóm clip: xóa hết tin (bot là quản trị, có quyền Xóa tin nhắn thì không bị giới hạn 48 giờ) ---
+TT_RESET_TTL = 120  # giây chờ bấm nút xác nhận
+tt_reset_wait: dict = {}  # mã nút -> {"chat", "thread", "name", "ask", "ts"}
+
+
+async def tt_reset_ask(m, ctx):
+    """/reset gõ trong nhóm clip: hỏi lại bằng nút, vì xóa rồi không lấy lại được. Chỉ chủ bấm nút mới chạy
+    (nên gõ /reset ở chế độ ẩn danh cũng được: người bấm nút luôn lộ mã)."""
+    thread = m.message_thread_id if m.is_topic_message else None
+    where = {"message_thread_id": thread} if thread else {}
+    tok = os.urandom(4).hex()
+    if thread:
+        name = tt_marks_load().get("topics", {}).get(tt_key(m.chat_id, thread))
+        if not name:
+            await ctx.bot.send_message(m.chat_id, "Bot chưa biết tên chủ đề này nên chưa tạo lại được. Đổi tên chủ đề một lần "
+                                                  "(đặt lại đúng tên cũ cũng được) rồi gõ /reset lại.", **where)
+            return
+        text = (f"🧹 Xóa hết tin trong chủ đề «{name}»?\nBot xóa chủ đề này rồi tạo lại một chủ đề trống cùng tên. "
+                "Mốc ❤ của chủ đề này mất theo, chủ đề mới không còn ghim (ghim lại nếu cần). "
+                "Clip còn đang chờ tải cho chủ đề này sẽ không về được.\nKhông hoàn tác được.")
+    else:
+        name = None
+        text = ("🧹 Xóa hết tin trong cả nhóm clip?\nCác chủ đề vẫn giữ nguyên, chỉ tin bên trong bị xóa, kể cả tin cũ. "
+                "Mốc ❤ của mọi chủ đề mất theo.\nKhông hoàn tác được.")
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton("🗑 Xóa hết", callback_data=f"ttr:{tok}:y"),
+                                InlineKeyboardButton("Thôi", callback_data=f"ttr:{tok}:n")]])
+    ask = await ctx.bot.send_message(m.chat_id, text, reply_markup=kb, **where)
+    now = time.time()
+    for k in [k for k, w in tt_reset_wait.items() if now - w["ts"] > TT_RESET_TTL]:
+        tt_reset_wait.pop(k, None)
+    tt_reset_wait[tok] = {"chat": m.chat_id, "thread": thread, "name": name, "ask": ask.message_id, "cmd": m.message_id, "ts": now}
+
+
+async def on_tt_reset(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    try:
+        _, tok, act = q.data.split(":")
+    except ValueError:
+        return
+    if q.from_user.id != OWNER_ID:
+        await q.answer("Chỉ chủ bot mới xóa được.", show_alert=True)
+        return
+    w = tt_reset_wait.pop(tok, None)
+    if not w or time.time() - w["ts"] > TT_RESET_TTL:
+        await q.answer("Nút đã hết hạn, gõ /reset lại.", show_alert=True)
+        with contextlib.suppress(Exception):
+            await q.message.delete()
+        return
+    if act != "y":
+        await q.answer("Đã hủy, không xóa gì.")
+        with contextlib.suppress(Exception):
+            await ctx.bot.delete_messages(w["chat"], [w["ask"], w["cmd"]])
+        return
+    await q.answer("Đang xóa…")
+    with contextlib.suppress(Exception):
+        await q.message.edit_text("⏳ Đang xóa…")
+    if w["thread"]:
+        bg(tt_reset_topic(ctx.bot, w["chat"], w["thread"], w["name"], w["ask"]))
+    else:
+        bg(tt_reset_all(ctx.bot, w["chat"], w["ask"]))
+
+
+def tt_no_rights(e) -> bool:
+    s = str(e).lower()
+    return "rights" in s or "not enough" in s or "administrator" in s or "forbidden" in s
+
+
+async def tt_reset_topic(bot, chat: int, thread: int, name: str, ask: int):
+    """Xóa chủ đề (xóa luôn mọi tin bên trong, cả tin cũ) rồi tạo lại chủ đề cùng tên, cùng màu; mọi chỗ nhớ chủ đề cũ chuyển sang chủ đề mới."""
+    d = tt_marks_load()
+    old = tt_key(chat, thread)
+    icon = d.get("icons", {}).get(old)
+    try:
+        await bot.delete_forum_topic(chat, thread)
+    except Exception as e:
+        logging.warning("Không xóa được chủ đề %s: %s", old, e)
+        with contextlib.suppress(Exception):
+            await bot.edit_message_text(f"❌ Không xóa được chủ đề này ({str(e)[:120]}). Bot cần là quản trị nhóm, có quyền "
+                                        "Xóa tin nhắn và Quản lý chủ đề.", chat_id=chat, message_id=ask)
+        return
+    try:
+        t = await bot.create_forum_topic(chat, name[:128], **({"icon_color": icon} if icon else {}))
+    except Exception as e:
+        logging.warning("Xóa xong nhưng không tạo lại được chủ đề %s: %s", name, e)
+        tt_forget_topic(chat, thread)
+        with contextlib.suppress(Exception):
+            await bot.send_message(OWNER_ID, f"🧹 Đã xóa chủ đề «{name}» trong nhóm clip nhưng chưa tạo lại được ({str(e)[:120]}). "
+                                             "Lần sau forward link của người đó, bot sẽ tự tạo chủ đề mới.")
+        return
+    new = t.message_thread_id
+    d = tt_marks_load()
+    d["friends"] = {k: (new if k.startswith(f"{chat}:") and v == thread else v) for k, v in d.get("friends", {}).items()}
+    d.setdefault("topics", {}).pop(old, None)
+    d["topics"][tt_key(chat, new)] = name[:128]
+    if old in d.get("icons", {}):
+        d["icons"][tt_key(chat, new)] = d["icons"].pop(old)
+    d.get("marks", {}).pop(old, None)
+    tt_marks_save(d)
+
+
+async def tt_reset_all(bot, chat: int, upto: int):
+    """Xóa mọi tin có mã từ 1 đến `upto` trong nhóm (mã tin trong nhóm đánh số chung cho mọi chủ đề). Tin «tạo chủ đề» Telegram
+    không cho xóa nên các chủ đề vẫn còn; lô nào lỗi vì có tin như vậy thì chia đôi thử tiếp."""
+    try:
+        me = await bot.get_chat_member(chat, bot.id)
+        ok = me.status == "creator" or (me.status == "administrator" and getattr(me, "can_delete_messages", False))
+    except Exception:
+        ok = False
+    if not ok:
+        with contextlib.suppress(Exception):
+            await bot.edit_message_text("❌ Bot chưa xóa được tin trong nhóm: cần là quản trị nhóm, có quyền Xóa tin nhắn.",
+                                        chat_id=chat, message_id=upto)
+        return
+    d = tt_marks_load()
+    keep = {int(k.split(":")[1]) for k in d.get("topics", {}) if k.startswith(f"{chat}:")}
+    ids = [i for i in range(upto, 0, -1) if i not in keep]
+    stop = {"x": None}
+
+    async def drop(batch):
+        if stop["x"]:
+            return
+        for _ in range(5):
+            try:
+                await bot.delete_messages(chat, batch)
+                return
+            except RetryAfter as e:
+                await asyncio.sleep(float(getattr(e, "retry_after", 3) or 3) + 1)
+            except Exception as e:
+                if tt_no_rights(e):
+                    stop["x"] = e
+                    return
+                if len(batch) > 1:  # trong lô có tin không xóa được (tin tạo chủ đề…): chia đôi
+                    h = len(batch) // 2
+                    await drop(batch[:h])
+                    await drop(batch[h:])
+                return
+    for i in range(0, len(ids), 100):
+        await drop(ids[i:i + 100])
+        await asyncio.sleep(0.05)
+        if stop["x"]:
+            break
+    d = tt_marks_load()
+    d["marks"] = {k: v for k, v in d.get("marks", {}).items() if not k.startswith(f"{chat}:")}
+    tt_marks_save(d)
+    _msg_ids.pop(str(chat), None)
+    with contextlib.suppress(OSError):
+        MSG_IDS_FILE.write_text(json.dumps(_msg_ids), encoding="utf-8")
+    msg = ("🧹 Đã xóa hết tin trong nhóm clip, các chủ đề vẫn còn." if not stop["x"] else
+           f"⚠ Xóa được một phần tin trong nhóm clip rồi dừng ({str(stop['x'])[:120]}). Bot cần quyền Xóa tin nhắn.")
+    with contextlib.suppress(Exception):
+        await bot.send_message(OWNER_ID, msg)
+
+
 async def on_group_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     """Mọi tin trong nhóm đi qua đây, trước mọi xử lý khác: nhóm chỉ dùng cho clip TikTok, các tính năng khác của bot vẫn ở chat riêng.
     Chỉ nhận tin của chủ trong đúng nhóm ghi ở TIKTOK_GROUP_CHAT."""
@@ -5036,7 +5193,15 @@ async def on_group_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if name:  # tạo hay đổi tên chủ đề: nhớ tên để nhận ra chủ đề của từng người bạn
             d = tt_marks_load()
             d.setdefault("topics", {})[tt_key(m.chat_id, m.message_thread_id)] = name
+            icon = getattr(m.forum_topic_created, "icon_color", None) if m.forum_topic_created else None
+            if icon:
+                d.setdefault("icons", {})[tt_key(m.chat_id, m.message_thread_id)] = icon
             tt_marks_save(d)
+        return
+    if (m and tt_is_group(m.chat) and m.sender_chat and m.sender_chat.id == m.chat_id
+            and (m.text or "").strip().split("@")[0].split()[0:1] == ["/reset"]):
+        tt_note_topic(m)
+        await tt_reset_ask(m, ctx)  # gõ ẩn danh: chỉ chủ bấm nút xác nhận mới xóa
         return
     if m and tt_is_group(m.chat) and m.sender_chat and m.sender_chat.id == m.chat_id and tt_links(m):
         # tin gửi «ẩn danh» với tư cách quản trị: Telegram không cho biết ai gửi, nên bot không nhận; báo chủ một lần
@@ -5064,6 +5229,9 @@ async def on_group_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     cmd = (m.text or "").strip().split(maxsplit=1)[0].split("@")[0].lower() if (m.text or "").startswith("/") else ""
     if cmd == "/tiep":
         await tt_tiep_here(m, ctx)
+        return
+    if cmd == "/reset":
+        await tt_reset_ask(m, ctx)
         return
     links = tt_links(m)
     if links:
@@ -5214,6 +5382,7 @@ def main():
     for _name, _key in (("hoc", "hoc"), ("cong_viec", "viec"), ("ra_ngoai", "ra"), ("tro_ly", "may"), ("he_thong", "he")):
         app.add_handler(CommandHandler(_name, group_cmd(_key)))
     app.add_handler(CallbackQueryHandler(on_menu, pattern="^mn:"))
+    app.add_handler(CallbackQueryHandler(on_tt_reset, pattern="^ttr:"))
     app.add_handler(CommandHandler("agent", cmd_agent))
     app.add_handler(CommandHandler("screen", cmd_screen))
     app.add_handler(CommandHandler("open", cmd_open))

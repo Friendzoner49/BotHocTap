@@ -131,7 +131,12 @@ Bạn là chủ nhóm nhưng đừng bật **Ẩn danh** (Remain anonymous) cho 
 - Mỗi clip có dòng đầu **«Clip 3/12»**: số thứ tự trong đợt của chủ đề đó, theo đúng thứ tự bạn forward. Một đợt kéo dài tới khi chủ đề hết link chờ tải; forward thêm khi đợt đang chạy thì con số sau dấu / tăng lên. Máy tải chờ khoảng 5 giây sau link mới nhất rồi mới bắt đầu, nên forward cả loạt sẽ được đánh số đủ ngay từ clip 1. Bấm vào chữ «Clip 3/12» cũng là nhảy về tin forward.
 - **Đánh dấu chỗ đã rep:** rep bạn tới clip nào thì **thả tim ❤** vào clip đó (hoặc trả lời clip đó, gõ gì cũng được). Thả tim nhiều clip thì clip thả **sau cùng** là mốc. Bot thả 👌 của nó lên clip đang là mốc (gỡ ở mốc cũ), nên nhìn 👌 là biết đang dừng ở đâu. Cảm xúc khác như 😂 không đổi mốc.
 - **Tiếp tục lần sau:** gõ `/tiep` trong chủ đề, bot trả lời vào đúng clip đã đánh dấu, bấm vào là tới. Gõ `/tiep` trong chat riêng với bot để xem mốc của mọi chủ đề, bấm tên bạn là mở đúng clip. Mốc lưu trong file `tiktok_marks.json` cạnh bot, bật lại bot vẫn còn.
-- Trong nhóm, bot chỉ nghe bạn: tin của người khác, lệnh khác và nhóm khác đều bị bỏ qua. Dán link trong chat riêng với bot vẫn chạy như cũ (clip về chat riêng).
+- **Dọn nhóm cho đỡ rối: `/reset`.** Bot hỏi lại bằng nút «🗑 Xóa hết» / «Thôi» (2 phút không bấm thì thôi), vì xóa rồi không lấy lại được. Chỉ bạn bấm nút mới chạy. Cần bot có quyền **Xóa tin nhắn** và **Quản lý chủ đề** (bước 3 ở trên); có quyền này thì bot xóa được cả tin cũ hơn 48 giờ, cả tin của bạn.
+  - Gõ trong **một chủ đề**: bot xóa chủ đề đó (mất hết tin bên trong) rồi tạo lại chủ đề trống cùng tên, cùng màu. Mốc ❤ của chủ đề đó mất theo; chủ đề mới không còn ghim, muốn thì ghim lại. Link forward vào chat riêng với bot sau đó vẫn về đúng chủ đề mới.
+  - Gõ trong **mục Chung** (General): bot xóa hết tin trong cả nhóm, các chủ đề vẫn giữ nguyên, mốc ❤ của mọi chủ đề mất theo. Nhóm lâu ngày có thể mất vài phút; xong bot nhắn riêng cho bạn.
+  - Đừng `/reset` khi chủ đề còn clip đang chờ tải: clip đó sẽ không về được.
+  - `/reset` trong chat riêng với bot vẫn là lệnh cũ: xóa đoạn chat riêng trong 48 giờ gần nhất, cần mật khẩu.
+- Trong nhóm, bot chỉ nghe bạn: tin của người khác, lệnh khác (ngoài `/tiep`, `/reset`) và nhóm khác đều bị bỏ qua. Dán link trong chat riêng với bot vẫn chạy như cũ (clip về chat riêng).
 
 ### Khi gặp lỗi
 
