@@ -4684,6 +4684,13 @@ async def on_media_caption(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def tt_handle(message, ctx, uid: int, links: list, user):
+    if (uid == OWNER_ID and TT_GROUP and message.chat.type == "private" and getattr(message, "forward_origin", None)
+            and TT_MODE in ("remote", "local")):  # link của bạn bè forward vào chat riêng → clip về chủ đề của người đó trong nhóm clip
+        fw = await tt_route(message, ctx)
+        if fw:
+            with contextlib.suppress(Exception):
+                await ctx.bot.set_message_reaction(message.chat_id, message.message_id, "👌")  # báo đã chuyển, không thêm tin
+            message = fw
     sender = "" if uid == OWNER_ID else (user.full_name or str(uid))
     reply_to = message.message_id if uid == OWNER_ID else None  # tin của bạn bè nằm ở chat khác, không trả lời vào đó được
     chat = thread = None
@@ -4928,11 +4935,109 @@ async def tt_tiep_here(m, ctx):
         await m.delete()
 
 
+def tt_origin(o):
+    """Người gửi gốc của tin forward → (khóa, tên). Khóa theo mã người dùng; người ẩn danh khi forward thì theo tên."""
+    if not o:
+        return None
+    t = getattr(o, "type", "")
+    if t == "user" and getattr(o, "sender_user", None):
+        return f"u:{o.sender_user.id}", o.sender_user.full_name or str(o.sender_user.id)
+    if t == "hidden_user" and getattr(o, "sender_user_name", None):
+        return "n:" + o.sender_user_name.strip().casefold(), o.sender_user_name.strip()
+    c = getattr(o, "sender_chat", None) or getattr(o, "chat", None)
+    if c:
+        return f"c:{c.id}", c.title or str(c.id)
+    return None
+
+
+def tt_learn_friend(m):
+    """Chủ tự forward link vào một chủ đề: nhớ «người gửi gốc → chủ đề này», lần sau forward vào chat riêng với bot thì bot chuyển đúng chủ đề này."""
+    o = tt_origin(getattr(m, "forward_origin", None))
+    if not o or o[0] == f"u:{OWNER_ID}":
+        return
+    d = tt_marks_load()
+    fr = d.setdefault("friends", {})
+    k = f"{m.chat_id}:{o[0]}"
+    if fr.get(k) != m.message_thread_id:
+        fr[k] = m.message_thread_id
+        tt_marks_save(d)
+
+
+async def tt_friend_topic(bot, chat: int, key: str, name: str) -> int:
+    """Chủ đề của một người bạn: đã nhớ thì dùng; có chủ đề trùng tên thì nhận; chưa có thì tạo chủ đề mới mang tên người đó."""
+    d = tt_marks_load()
+    fr = d.setdefault("friends", {})
+    k = f"{chat}:{key}"
+    if fr.get(k):
+        return fr[k]
+    want = name.strip().casefold()
+    for tk, tn in d.get("topics", {}).items():
+        c, th = tk.split(":")
+        if c == str(chat) and int(th) and (tn or "").strip().casefold() == want:
+            fr[k] = int(th)
+            tt_marks_save(d)
+            return int(th)
+    t = await bot.create_forum_topic(chat, name[:128])
+    fr[k] = t.message_thread_id
+    d.setdefault("topics", {})[tt_key(chat, t.message_thread_id)] = name[:128]
+    tt_marks_save(d)
+    return t.message_thread_id
+
+
+def tt_forget_topic(chat: int, thread: int):
+    """Chủ đề đã bị xóa: bỏ mọi chỗ trỏ tới nó để lần sau tạo lại."""
+    d = tt_marks_load()
+    d["friends"] = {k: v for k, v in d.get("friends", {}).items() if not (k.startswith(f"{chat}:") and v == thread)}
+    d.get("topics", {}).pop(tt_key(chat, thread), None)
+    tt_marks_save(d)
+
+
+async def tt_group_id(bot):
+    """Mã số của nhóm clip (TIKTOK_GROUP_CHAT có thể ghi @tên)."""
+    if TT_GROUP.lstrip("-").isdigit():
+        return int(TT_GROUP)
+    return (await bot.get_chat(TT_GROUP)).id
+
+
+async def tt_route(m, ctx):
+    """Chủ forward link của bạn bè vào chat riêng với bot (thường là forward cùng lúc vào Tin nhắn đã lưu, nơi còn mũi tên về tin gốc):
+    bot forward tiếp tin đó sang chủ đề của người gửi gốc trong nhóm clip (chưa có thì tạo), trả về tin mới trong chủ đề.
+    Không chuyển được thì trả None và clip về chat riêng như trước."""
+    o = tt_origin(getattr(m, "forward_origin", None))
+    if not o or o[0] == f"u:{OWNER_ID}":
+        return None
+    for _ in range(2):
+        thread = None
+        try:
+            group = await tt_group_id(ctx.bot)
+            thread = await tt_friend_topic(ctx.bot, group, o[0], o[1])
+            return await ctx.bot.forward_message(group, m.chat_id, m.message_id, message_thread_id=thread, disable_notification=True)
+        except Exception as e:
+            if thread and "thread" in str(e).lower():  # chủ đề đã bị xóa: quên rồi tạo lại
+                tt_forget_topic(group, thread)
+                continue
+            logging.warning("Không chuyển được link của %s sang nhóm clip: %s", o[1], e)
+            if time.time() - tt_offline_told.get(("route", 0), 0) > 600:
+                tt_offline_told[("route", 0)] = time.time()
+                with contextlib.suppress(Exception):
+                    await ctx.bot.send_message(OWNER_ID, f"Không chuyển được link của «{o[1]}» sang nhóm clip ({type(e).__name__}): "
+                                                         "bot cần là quản trị nhóm, có quyền Quản lý chủ đề. Tạm thời clip về đây.")
+            return None
+    return None
+
+
 async def on_group_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     """Mọi tin trong nhóm đi qua đây, trước mọi xử lý khác: nhóm chỉ dùng cho clip TikTok, các tính năng khác của bot vẫn ở chat riêng.
     Chỉ nhận tin của chủ trong đúng nhóm ghi ở TIKTOK_GROUP_CHAT."""
     m = update.message
     u = update.effective_user
+    if m and tt_is_group(m.chat) and m.is_topic_message and (getattr(m, "forum_topic_created", None) or getattr(m, "forum_topic_edited", None)):
+        name = getattr(m.forum_topic_created or m.forum_topic_edited, "name", None)
+        if name:  # tạo hay đổi tên chủ đề: nhớ tên để nhận ra chủ đề của từng người bạn
+            d = tt_marks_load()
+            d.setdefault("topics", {})[tt_key(m.chat_id, m.message_thread_id)] = name
+            tt_marks_save(d)
+        return
     if m and tt_is_group(m.chat) and m.sender_chat and m.sender_chat.id == m.chat_id and tt_links(m):
         # tin gửi «ẩn danh» với tư cách quản trị: Telegram không cho biết ai gửi, nên bot không nhận; báo chủ một lần
         if m.chat_id not in tt_seen_groups:
@@ -4962,6 +5067,8 @@ async def on_group_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     links = tt_links(m)
     if links:
+        if getattr(m, "forward_origin", None) and m.is_topic_message:
+            tt_learn_friend(m)
         await tt_handle(m, ctx, u.id, links, u)
         return
     r = m.reply_to_message

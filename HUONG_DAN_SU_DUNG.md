@@ -162,6 +162,7 @@ Chỉ chủ dùng. Hai tính năng này mới, chưa thử thật trên Telegram
 Bot ở Nga không xem được TikTok, nên một máy ở Việt Nam tải hộ. Cách dựng hai máy, kênh hàng đợi và nhóm clip có trong [HUONG_DAN_TIKTOK.md](HUONG_DAN_TIKTOK.md). Khi đã dựng xong:
 
 - **Trong chat riêng với bot:** dán hoặc forward tin có link TikTok (hoặc `/tiktok <link>`). Link trong chú thích ảnh, video, hay ẩn sau chữ đều được. Clip về đúng thứ tự gửi, trả lời vào chính tin chứa link. Một tin tối đa 5 link.
+- **Forward cùng lúc vào Tin nhắn đã lưu và chat riêng với bot:** nếu đã có nhóm clip, bot thả 👌 rồi chuyển tin sang chủ đề của người gửi gốc (chưa có thì tạo), clip về trong chủ đề đó. Link bạn tự dán (không phải forward) thì clip về chat riêng.
 - **Trong nhóm clip** (mỗi người bạn một chủ đề): forward link vào đúng chủ đề của người bạn đó. Bot thả 👀, rồi clip về ngay trong chủ đề, trả lời vào tin forward, dòng đầu ghi **«Clip 3/12»**.
 - **Nhớ chỗ đã rep:** rep bạn tới clip nào thì **thả tim ❤** vào clip đó (hoặc trả lời clip đó). Thả tim nhiều clip thì clip thả sau cùng là mốc. Bot thả 👌 lên clip đang là mốc.
 - **Tiếp tục lần sau:** gõ `/tiep` trong chủ đề để nhảy về mốc; gõ `/tiep` trong chat riêng để xem mốc của mọi chủ đề.
